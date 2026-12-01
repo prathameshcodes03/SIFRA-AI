@@ -281,13 +281,14 @@ const Camerafeed = ({
    */
   const recordFormVerdict = (label) => {
     const tracker = accuracyTrackerRef.current;
-    if (!tracker) return;
+    if (!tracker) return null;
 
     const snapshot = tracker.record(label);
-    if (!snapshot) return;
+    if (!snapshot) return null;
 
     liveAccuracyRef.current = snapshot.accuracy;
     setLiveAccuracy(snapshot.accuracy);
+    return snapshot;
   };
 
   /**
@@ -437,8 +438,27 @@ const Camerafeed = ({
           phase: result.phase,
         });
 
-        pendingRepRef.current = { ...completedRep, verdict };
-        recordFormVerdict(verdict.label);
+        // A squat is judged from the completed movement itself. Deliver that
+        // verdict now, rather than waiting for the next 600ms ML poll and a
+        // network round trip that could speak after the user is standing
+        // still. The ML result remains available for diagnostics/HUD, but it
+        // must not delay the feedback for this completed rep.
+        const accuracySnapshot = recordFormVerdict(verdict.label);
+        const resolution = resolveFormCoaching({
+          assessment: verdict,
+          features: completedRep.features,
+          exercise: canonicalExercise,
+        });
+
+        if (resolution.message && feedbackHandlerRef.current) {
+          feedbackHandlerRef.current({
+            kind: "coaching",
+            prediction: resolution.label,
+            message: resolution.message,
+            isCorrect: resolution.label === CORRECT_LABEL_BY_EXERCISE.squat,
+            accuracy: accuracySnapshot?.accuracy ?? liveAccuracyRef.current,
+          });
+        }
       }
 
       // Rep counting is local and frame-driven: no network, no ML dependency.
