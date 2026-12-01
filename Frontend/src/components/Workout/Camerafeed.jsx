@@ -590,6 +590,7 @@ const Camerafeed = ({
           phase: phaseRef.current,
           reliable,
           exercise: canonicalExercise,
+          bodyTilt: features.body_tilt,
         });
         const cue = resolveCoachingCue({ decision, exercise: canonicalExercise });
 

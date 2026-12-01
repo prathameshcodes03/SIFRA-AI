@@ -64,6 +64,7 @@ function runCoaching({
       phase: last ? last.phase : PHASE.UP,
       reliable: true,
       exercise,
+      bodyTilt: features.body_tilt,
     });
     const cue = resolveCoachingCue({ decision, exercise });
     const verdict = cueGate.consider(cue ? cue.label : null, exercise, {
@@ -119,6 +120,17 @@ test("PUSH-UP 1: correct form is announced once, not repeatedly", () => {
   assert.equal(messages.length, 1, `expected one cue, got ${messages.length}`);
   assert.equal(messages[0].label, "pushup_correct");
   assert.equal(voiceRequests.length, 1);
+});
+
+test("PUSH-UP 1b: standing still is silent, even when the model returns a label", () => {
+  const { messages, voiceRequests } = runCoaching({
+    exercise: "pushup",
+    frames: hold(20, pushupFeatures({ body_tilt: 88 })),
+    modelLabel: "pushup_correct",
+  });
+
+  assert.deepEqual(messages, []);
+  assert.deepEqual(voiceRequests, []);
 });
 
 test("PUSH-UP 2: excessive elbow flare maps to the flare message", () => {
@@ -260,6 +272,17 @@ test("PLANK 1: a correct stable hold is announced once", () => {
   const { messages } = runCoaching({ exercise: "plank", frames: hold(200, plankFeatures()) });
   assert.equal(messages.length, 1);
   assert.equal(messages[0].label, "plank_correct");
+});
+
+test("PLANK 1b: standing still is silent, even when the model returns a label", () => {
+  const { messages, voiceRequests } = runCoaching({
+    exercise: "plank",
+    frames: hold(20, plankFeatures({ body_tilt: 88 })),
+    modelLabel: "plank_correct",
+  });
+
+  assert.deepEqual(messages, []);
+  assert.deepEqual(voiceRequests, []);
 });
 
 test("PLANK 2: hips too high map to the lower-hips message", () => {

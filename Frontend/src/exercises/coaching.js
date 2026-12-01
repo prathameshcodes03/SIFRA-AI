@@ -30,6 +30,12 @@ export const UNRELIABLE_POSE_REASON = "unreliable_pose";
 export const CROSS_EXERCISE_REASON = "cross_exercise_label";
 export const NO_LABEL_REASON = "no_label";
 export const DEPTH_GATED_REASON = "depth_not_actionable_while_upright";
+export const NOT_IN_EXERCISE_POSITION_REASON = "not_in_exercise_position";
+
+// Push-ups and planks are floor exercises. MediaPipe reports body_tilt near
+// 90° for an upright person and near 0° for a horizontal body. This matches
+// the threshold used by their local rep/hold trackers.
+export const MAX_HORIZONTAL_EXERCISE_TILT = 55;
 
 /**
  * Labels the shipped model legitimately emits for each exercise.
@@ -135,7 +141,7 @@ export function createCoachingGate({
  * @param {boolean} params.reliable    false when visibility is too low
  * @returns {{label:string, gated:boolean, reason:string}}
  */
-export function arbitrateCoaching({ label, phase, reliable, exercise }) {
+export function arbitrateCoaching({ label, phase, reliable, exercise, bodyTilt = null }) {
   if (!reliable) {
     return {
       label: POSE_UNRELIABLE,
@@ -146,6 +152,24 @@ export function arbitrateCoaching({ label, phase, reliable, exercise }) {
 
   if (!label) {
     return { label, gated: true, reason: NO_LABEL_REASON };
+  }
+
+  const canonicalExercise = normalizeExerciseName(exercise);
+  const isUprightFloorExercise =
+    (canonicalExercise === "pushup" || canonicalExercise === "plank") &&
+    typeof bodyTilt === "number" &&
+    Number.isFinite(bodyTilt) &&
+    bodyTilt > MAX_HORIZONTAL_EXERCISE_TILT;
+
+  // Do not praise or correct a person who is standing while a floor exercise
+  // is selected. The pose is visible and reliable, but it is not a push-up or
+  // plank position yet.
+  if (isUprightFloorExercise) {
+    return {
+      label,
+      gated: true,
+      reason: NOT_IN_EXERCISE_POSITION_REASON,
+    };
   }
 
   // A label from another exercise is not a valid classification here.
