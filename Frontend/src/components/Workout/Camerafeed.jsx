@@ -25,13 +25,9 @@ import {
 } from "../../exercises/featureExtractor";
 import { createRepTracker, PHASE } from "../../exercises/repTracker";
 import {
-  createCoachingGate,
-  arbitrateCoaching,
-  resolveCoachingCue,
-  resolveFormCoaching,
-  isLabelForExercise,
   CORRECT_LABEL_BY_EXERCISE,
   POSE_UNRELIABLE,
+  isLabelForExercise,
 } from "../../exercises/coaching";
 import { isWithinModelSupport } from "../../exercises/modelSupport";
 import { createAccuracyTracker } from "../../exercises/accuracyTracker";
@@ -43,8 +39,8 @@ import {
   POSE_VISIBILITY,
   createPoseVisibilityController,
 } from "../../exercises/poseVisibility";
-import { assessSquatForm } from "../../exercises/formAssessment";
-import { createSquatRepSummary } from "../../exercises/squatRepSummary";
+import { assessForm } from "../../exercises/formAssessmentByExercise";
+import { createFeedbackEngine } from "../../exercises/feedbackEngine";
 import { createCoachDiagnostics } from "../../utils/diagnostics";
 import { createLatestOnlyGuard } from "../../utils/latestOnly";
 import { createFormCueGate } from "../../exercises/formCueGate";
@@ -142,9 +138,14 @@ const Camerafeed = ({
   // Visibility state machine: PERSON_DETECTED / PARTIALLY_VISIBLE / NOT_DETECTED.
   // Gates all exercise analysis on a confirmed, reliable pose.
   const poseVisibilityRef = useRef(null);
+  // Feedback engine: decides what coaching feedback to speak, when, and how
+  // often. Runs every frame on pose features, independent of ML predictions.
+  const feedbackEngineRef = useRef(null);
   // EMA-smoothed knee angle from the rep tracker: the movement evidence the
   // squat assessment needs, available without waiting for any prediction.
   const smoothedKneeAngleRef = useRef(null);
+  // Deepest knee angle of the current rep attempt, used by form assessment.
+  const deepestKneeAngleRef = useRef(null);
   // Deepest frame of the rep in progress; judged once the rep completes.
   const squatRepRef = useRef(null);
   // Completed rep awaiting a coaching decision from the next prediction.
@@ -158,10 +159,9 @@ const Camerafeed = ({
       requiredSets: sets,
       requiredReps: reps,
     });
-    gateRef.current = createCoachingGate();
     visibilityWarningRef.current = createVisibilityWarningController();
     poseVisibilityRef.current = createPoseVisibilityController();
-    squatRepRef.current = createSquatRepSummary();
+    feedbackEngineRef.current = createFeedbackEngine();
     predictionGuardRef.current = createLatestOnlyGuard();
     formCueRef.current = createFormCueGate();
     diagnosticsRef.current = createCoachDiagnostics();
@@ -238,7 +238,6 @@ const Camerafeed = ({
       requiredSets: sets,
       requiredReps: reps,
     });
-    gateRef.current = createCoachingGate();
     phaseRef.current = PHASE.UP;
     completionSentRef.current = false;
     accuracyTrackerRef.current = createAccuracyTracker({ exercise });
@@ -419,6 +418,7 @@ const Camerafeed = ({
       // measured can never complete a repetition.
       const result = tracker.update(features, nowMs, { reliable });
       smoothedKneeAngleRef.current = result.smoothedAngle;
+      deepestKneeAngleRef.current = result.repMinAngle;
 
       // Frame-driven rep summary: remembers the deepest frame of the rep so a
       // prediction landing anywhere in the rep can judge it correctly.
@@ -432,34 +432,14 @@ const Camerafeed = ({
         // prediction happens to land on. This is what makes the form score
         // mean "how many of my reps were good" instead of "how many sampled
         // frames did the model call correct".
-        const verdict = assessSquatForm({
-          features: completedRep.features,
-          deepestKneeAngle: completedRep.deepestAngle,
-          phase: result.phase,
-        });
+        // Form assessment now handled by feedbackEngine in detect()
+      }
 
         // A squat is judged from the completed movement itself. Deliver that
         // verdict now, rather than waiting for the next 600ms ML poll and a
         // network round trip that could speak after the user is standing
         // still. The ML result remains available for diagnostics/HUD, but it
         // must not delay the feedback for this completed rep.
-        const accuracySnapshot = recordFormVerdict(verdict.label);
-        const resolution = resolveFormCoaching({
-          assessment: verdict,
-          features: completedRep.features,
-          exercise: canonicalExercise,
-        });
-
-        if (resolution.message && feedbackHandlerRef.current) {
-          feedbackHandlerRef.current({
-            kind: "coaching",
-            prediction: resolution.label,
-            message: resolution.message,
-            isCorrect: resolution.label === CORRECT_LABEL_BY_EXERCISE.squat,
-            accuracy: accuracySnapshot?.accuracy ?? liveAccuracyRef.current,
-          });
-        }
-      }
 
       // Rep counting is local and frame-driven: no network, no ML dependency.
       // Mirrors are compared against the tracker's last emitted values so an
@@ -566,91 +546,23 @@ const Camerafeed = ({
         lastModelVerdictRef.current = label;
       }
 
-      // The live form score. It changes only when a repetition is judged, so
-      // it is stable while the user is mid-set.
-      const sessionAccuracy = liveAccuracyRef.current;
-
-      // Movement-aware assessment: the authoritative form claim. It is
-      // computed from the completed repetition's deepest frame, so standing
-      // between reps can never be mistaken for a shallow squat.
-      const rep = canonicalExercise === "squat" ? pendingRepRef.current : null;
-      if (rep) pendingRepRef.current = null;
-
-      const assessment = rep ? rep.verdict ?? null : null;
-
-      // Stabilise the label that will be spoken with the existing majority gate.
-      const gate = gateRef.current;
-      if (gate && assessment?.label) gate.consider(assessment.label);
-
-      const resolution = resolveFormCoaching({
-        assessment: assessment ?? { label: null, reason: "no_completed_rep" },
-        mlLabel: label,
-        features: rep?.features ?? features,
-        exercise: canonicalExercise,
-      });
-
       // Show the model's label in the HUD only when it belongs to this
       // exercise, so the telemetry never contradicts the spoken cue.
       if (fromModel && label) {
         setLivePrediction(isLabelForExercise(label, canonicalExercise) ? label : null);
       }
 
-      let message = null;
-      let spokenLabel = null;
-
-      if (resolution.message && canonicalExercise === "squat") {
-        // Squats are already event-driven: one verdict per completed rep.
-        message = resolution.message;
-        spokenLabel = resolution.label;
-      } else if (canonicalExercise !== "squat") {
-        // Push-up / plank keep their existing arbitration path: the model label
-        // when one arrives, otherwise the rule-based fallback.
-        const decision = arbitrateCoaching({
-          label: label || evaluateFormRuleBased(features),
-          phase: phaseRef.current,
-          reliable,
-          exercise: canonicalExercise,
-          bodyTilt: features.body_tilt,
-        });
-        const cue = resolveCoachingCue({ decision, exercise: canonicalExercise });
-
-        // Speak only when the confirmed form label CHANGES, not every 600ms.
-        // A pose that could not be assessed is not observable: it must not be
-        // mistaken for the posture having changed.
-        const verdict = formCueRef.current.consider(cue?.label ?? null, canonicalExercise, {
-          observable: Boolean(cue),
-        });
-        if (verdict.announce && cue) {
-          message = cue.message;
-          spokenLabel = cue.label;
-        }
-      }
-
-      const isSpoken = Boolean(message) && reliable;
-      if (isSpoken && feedbackHandlerRef.current) {
-        feedbackHandlerRef.current({
-          kind: "coaching",
-          prediction: spokenLabel,
-          message,
-          isCorrect: spokenLabel === CORRECT_LABEL_BY_EXERCISE[canonicalExercise],
-          accuracy: sessionAccuracy,
-        });
-      }
-
       diagnosticsRef.current?.log({
         exercise,
-        features: rep?.features ?? features,
+        features,
         reliability,
         reliable,
         phase: phaseRef.current,
         smoothedKneeAngle: smoothedKneeAngleRef.current,
         elapsedMs: Math.round(performance.now() - requestedAt),
         model: modelReport,
-        ruleFallback: label ? null : "movement_assessment_used",
-        assessment,
-        resolution,
-        spoken: isSpoken,
-        message,
+        spoken: false,
+        message: null,
       });
     };
 
@@ -769,7 +681,30 @@ const Camerafeed = ({
             //    warning cooldown so counters stay responsive.
             updateRepsFromFeatures(features, Date.now(), true);
 
-            // 2) Form classification: throttled, and deliberately NOT awaited so
+            // 2) Form assessment + coaching feedback: every frame on raw
+            //    features, independent of the ML prediction cadence.
+            const assessment = assessForm({
+              exercise: canonicalExercise,
+              features,
+              deepestKneeAngle: deepestKneeAngleRef.current,
+              phase: phaseRef.current,
+            });
+
+            const feedback = feedbackEngineRef.current.update(assessment, {
+              exercise: canonicalExercise,
+            });
+
+            if (feedback.announce && feedbackHandlerRef.current) {
+              feedbackHandlerRef.current({
+                kind: "coaching",
+                prediction: feedback.label,
+                message: feedback.message,
+                isCorrect: feedback.severity === "correct",
+                accuracy: liveAccuracyRef.current,
+              });
+            }
+
+            // 3) Form classification: throttled, and deliberately NOT awaited so
             //    a slow network call can never stall the camera loop.
             const now = performance.now();
             if (
