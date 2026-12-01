@@ -24,18 +24,9 @@ export const AuthProvider = ({ children }) => {
   // LOGIN
   // ==========================================
 
-  const login = (userData, token) => {
+  const login = (userData) => {
     redirectingRef.current = false;
     setUser(userData);
-
-    localStorage.setItem(
-      "user",
-      JSON.stringify(userData)
-    );
-
-    if (token) {
-      localStorage.setItem("token", token);
-    }
   };
 
   // ==========================================
@@ -44,11 +35,6 @@ export const AuthProvider = ({ children }) => {
 
   const updateUser = useCallback((updatedUser) => {
     setUser(updatedUser);
-
-    localStorage.setItem(
-      "user",
-      JSON.stringify(updatedUser)
-    );
   }, []);
 
   // ==========================================
@@ -63,8 +49,6 @@ export const AuthProvider = ({ children }) => {
     } finally {
       redirectingRef.current = false;
       setUser(null);
-      localStorage.removeItem("user");
-      localStorage.removeItem("token");
     }
   };
 
@@ -77,18 +61,8 @@ export const AuthProvider = ({ children }) => {
       try {
         const response = await api.get("/api/auth/me");
 
-        console.log(
-          "AUTH USER:",
-          response.data
-        );
-
         if (response.data.success) {
           setUser(response.data.user);
-
-          localStorage.setItem(
-            "user",
-            JSON.stringify(response.data.user)
-          );
         }
       } catch (error) {
         if (error.response?.status !== 401) {
@@ -99,8 +73,6 @@ export const AuthProvider = ({ children }) => {
         }
 
         setUser(null);
-        localStorage.removeItem("user");
-        localStorage.removeItem("token");
       } finally {
         setLoading(false);
       }
@@ -121,8 +93,6 @@ export const AuthProvider = ({ children }) => {
         if (error.response?.status === 401 && !redirectingRef.current) {
           redirectingRef.current = true;
           setUser(null);
-          localStorage.removeItem("user");
-          localStorage.removeItem("token");
           navigate("/Login", { replace: true });
         }
         return Promise.reject(error);

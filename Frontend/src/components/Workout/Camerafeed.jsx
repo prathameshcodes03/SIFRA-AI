@@ -946,7 +946,7 @@ const Camerafeed = ({
           {/* Live Biomechanical Telemetry Overlay */}
           <div className="absolute top-4 left-4 z-10 flex flex-wrap items-center gap-2">
             <span
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 font-mono text-xs font-semibold shadow-md backdrop-blur-md transition-colors ${
+              className={`flex items-center gap-2 rounded-xl px-2 py-1 sm:px-3.5 sm:py-1.5 font-mono text-xs font-semibold shadow-md backdrop-blur-md transition-colors ${
                 cameraStatus !== CAMERA_STATUS.TRACKING
                   ? "border border-slate-700 bg-slate-900/80 text-slate-300"
                   : isFormCorrect
@@ -968,7 +968,7 @@ const Camerafeed = ({
                 : trackingStatusCopy(cameraStatus)}
             </span>
 
-            <span className="rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 font-mono text-xs font-medium text-slate-200 shadow-md backdrop-blur-md">
+            <span className="rounded-xl border border-slate-700/80 bg-slate-900/80 px-2 py-1 sm:px-3 py-1.5 font-mono text-xs font-medium text-slate-200 shadow-md backdrop-blur-md">
               Score:{" "}
               <strong className="text-indigo-400" aria-live="polite">
                 {liveAccuracy === null ? "--" : `${liveAccuracy}%`}
@@ -977,7 +977,7 @@ const Camerafeed = ({
 
             {/* Rep/Set Progress */}
             {!exerciseCompleted && (
-              <span className="rounded-xl border border-indigo-500/40 bg-indigo-950/80 px-3 py-1.5 font-mono text-xs font-medium text-indigo-200 shadow-md backdrop-blur-md" aria-live="polite">
+              <span className="rounded-xl border border-indigo-500/40 bg-indigo-950/80 px-2 py-1 sm:px-3 py-1.5 font-mono text-xs font-medium text-indigo-200 shadow-md backdrop-blur-md" aria-live="polite">
                 {isHold
                   ? `Hold ${completedReps}/${reps}s`
                   : `Set ${currentSet}/${sets} • Rep ${completedReps}/${reps}`}
@@ -987,7 +987,7 @@ const Camerafeed = ({
             {/* Movement phase */}
             {!exerciseCompleted && !isHold && (
               <span
-                className={`rounded-xl border px-3 py-1.5 font-mono text-xs font-semibold shadow-md backdrop-blur-md ${
+                className={`rounded-xl border px-2 py-1 sm:px-3 py-1.5 font-mono text-xs font-semibold shadow-md backdrop-blur-md ${
                   phase === PHASE.DOWN
                     ? "border-amber-500/40 bg-amber-950/80 text-amber-300"
                     : "border-slate-700/80 bg-slate-900/80 text-slate-300"
@@ -999,7 +999,7 @@ const Camerafeed = ({
 
             {/* Set Complete Flash */}
             {showSetComplete && (
-              <span className="rounded-xl border border-emerald-500/40 bg-emerald-950/80 px-3 py-1.5 font-mono text-xs font-bold text-emerald-300 shadow-md backdrop-blur-md animate-pulse">
+              <span className="rounded-xl border border-emerald-500/40 bg-emerald-950/80 px-2 py-1 sm:px-3 py-1.5 font-mono text-xs font-bold text-emerald-300 shadow-md backdrop-blur-md animate-pulse">
                 Set Complete!
               </span>
             )}

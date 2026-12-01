@@ -606,5 +606,8 @@ export function createRepTracker({
     plankHold?.reset();
   }
 
-  return { update, reset, isFinished: () => finished };
+  // Camerafeed calls this immediately when pose visibility is lost. Expose the
+  // existing state-machine operation so a tracking interruption cannot crash
+  // the camera loop or accidentally complete a half-finished repetition.
+  return { update, reset, abandonMotion, isFinished: () => finished };
 }
