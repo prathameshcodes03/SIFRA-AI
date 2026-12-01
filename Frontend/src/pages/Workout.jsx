@@ -10,12 +10,6 @@ import useVoiceCoach from "../hooks/useVoiceCoach";
 import { announceWorkoutCompletion } from "../voice/completionVoice";
 import { Dumbbell, ArrowLeft, Layers, Sparkles } from "lucide-react";
 
-const EXERCISE_TIPS = {
-  squat: "Keep your knees aligned with your toes and chest upright.",
-  pushup: "Keep your body in a straight line and elbows close.",
-  plank: "Keep your core tight and hips aligned in a straight line.",
-};
-
 const Workout = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -45,13 +39,6 @@ const Workout = () => {
     [workouts, workoutId]
   );
 
-  const initialTip = useMemo(() => {
-    return (
-      EXERCISE_TIPS[exercise] ||
-      "Focus on controlled movement and proper posture."
-    );
-  }, [exercise]);
-
   const {
     currentMessage,
     isSpeaking,
@@ -61,11 +48,14 @@ const Workout = () => {
     speak,
     stop,
     setCurrentMessage,
-  } = useVoiceCoach({ initialMessage: initialTip });
+  } = useVoiceCoach({ initialMessage: "" });
 
   useEffect(() => {
-    setCurrentMessage(initialTip);
-  }, [initialTip, setCurrentMessage]);
+    // The coach must wait for a real, completed movement. Generic starting
+    // tips looked like two simultaneous AI verdicts even while the user was
+    // standing still.
+    setCurrentMessage("");
+  }, [exercise, setCurrentMessage]);
 
   const handleReplay = () => {
     speak(currentMessage, { force: true });
