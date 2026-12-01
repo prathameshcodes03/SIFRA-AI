@@ -273,6 +273,17 @@ test("missing features never advance the counter or throw", () => {
   assert.equal(result.phase, PHASE.UP);
 });
 
+test("pose-loss recovery is available to the camera loop", () => {
+  const tracker = createRepTracker({ exercise: "squat", requiredSets: 3, requiredReps: 10 });
+
+  assert.equal(typeof tracker.abandonMotion, "function");
+  tracker.abandonMotion();
+
+  const result = tracker.update(squatFrame(175), 1000);
+  assert.equal(result.reps, 0);
+  assert.equal(result.phase, PHASE.UP);
+});
+
 test("unknown exercise is inert rather than crashing the camera loop", () => {
   const tracker = createRepTracker({ exercise: "burpee", requiredSets: 3, requiredReps: 10 });
 

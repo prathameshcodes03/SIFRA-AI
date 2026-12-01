@@ -20,7 +20,7 @@ test("rep counting runs entirely locally with no network dependency", () => {
   const tracker = createRepTracker({ exercise: "squat", requiredSets: 3, requiredReps: 10 });
 
   const surface = Object.keys(tracker).sort();
-  assert.deepEqual(surface, ["isFinished", "reset", "update"]);
+  assert.deepEqual(surface, ["abandonMotion", "isFinished", "reset", "update"]);
 
   const result = tracker.update(squatFrame(175), 1000);
   assert.equal(typeof result.reps, "number");
