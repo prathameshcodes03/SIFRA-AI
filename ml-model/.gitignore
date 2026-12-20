@@ -3,3 +3,19 @@ __pycache__/
 *.py[cod]
 .DS_Store
 .ipynb_checkpoints/
+.pytest_cache/
+*.egg-info/
+
+# Local data and large artifacts (manifests and licenses stay tracked)
+datasets/raw/*
+!datasets/raw/README.md
+datasets/interim/
+datasets/processed/
+datasets/external/*
+models/checkpoints/
+experiments/**/checkpoints/
+experiments/**/*.pt
+experiments/**/*.npz
+
+# Keep tracked production artifacts:
+!models/production/
