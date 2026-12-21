@@ -38,9 +38,12 @@ They are read-only, argument-validated and never touch the database directly.
   the browser has already granted microphone permission. First-time permission
   shows an explanation with an explicit button; denial leaves the camera
   workout fully usable. Manual Start, mute and disconnect remain available.
-- Greeting: with an MCP grant the agent calls `get_workout_plan` and mentions
-  the real first exercise, sets and reps. Without a grant it uses an honest
-  general greeting. A failed lookup is reported, never invented.
+- Greeting: the agent itself invokes `get_workout_plan`, `get_current_exercise`
+  and (when a workout is linked) `get_workout_status` before speaking, then says
+  one deterministic greeting. It uses the authenticated first name when
+  available, mentions the real first exercise/sets/reps, reports active
+  workouts, and states honestly when no plan exists or retrieval failed. The
+  frontend never generates a greeting.
 - The MCP bridge and agent JWT are read-only. SIFRA may discuss a plan but
   cannot save one; the Workout Plan screen owns writes.
 - Completion is conversational: `get_workout_status` must confirm the stored

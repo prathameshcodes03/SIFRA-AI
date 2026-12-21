@@ -22,23 +22,6 @@ logger = get_logger(__name__)
 
 ControlSender = Callable[[dict], Awaitable[None]]
 
-GENERAL_GREETING = (
-    "Hi, I'm SIFRA, your AI fitness coach. I can help with exercise form and general fitness "
-    "questions. What would you like to work on today?"
-)
-WORKOUT_GREETING_INSTRUCTIONS = (
-    "Start this new session with exactly one greeting. Introduce yourself as SIFRA, the user's "
-    "AI fitness coach, and ask how they are doing. Then call get_workout_plan. If it returns a "
-    "plan, mention the first planned exercise with its real sets and reps and offer to begin. "
-    "If there is no plan, say there is no plan yet, ask about their goals, and explain that "
-    "you cannot create or modify workouts - any plan you discuss must be saved by them in the "
-    "Workout Plan screen. If the tool fails, "
-    "say you could not load the plan and offer to retry. Also call get_current_exercise; if it "
-    "reports a linked workout, call get_workout_status for it. If that workout is already in "
-    "progress, greet them as returning and offer to continue instead of asking what they want "
-    "to do. Never ask 'what do you want to do today' when the plan or active workout already "
-    "answers it. Never invent a plan, exercise or numbers. Do not repeat this greeting later."
-)
 EMPTY_RESPONSE_FALLBACK = "I'm sorry, I didn't catch that. Could you say it again?"
 
 _NAME_PATTERN = re.compile(r"^[^\W\d_][\w.'-]{0,39}$", re.UNICODE)
@@ -50,29 +33,107 @@ def safe_first_name(value: str | None) -> str | None:
     return text if text and _NAME_PATTERN.match(text) else None
 
 
-def greeting_action(workout_tools_available: bool, first_name: str | None = None) -> dict:
-    """What the agent should do when a session starts.
+def _planned_workout(plan: dict | None) -> dict | None:
+    if not isinstance(plan, dict):
+        return None
+    active = plan.get("active")
+    if isinstance(active, list) and active and isinstance(active[0], dict):
+        return active[0]
+    return None
 
-    With MCP workout tools it asks the model for a grounded greeting; without
-    them it speaks a fixed, honest line that makes no plan claims.
+
+def _workout_in_progress(current: dict | None, status: dict | None) -> dict | None:
+    for payload in (current, status):
+        if not isinstance(payload, dict):
+            continue
+        workout = payload.get("workout")
+        if isinstance(workout, dict) and workout.get("completed") is False:
+            return workout
+    return None
+
+
+def build_greeting(
+    first_name: str | None = None,
+    *,
+    plan: dict | None = None,
+    current: dict | None = None,
+    status: dict | None = None,
+    plan_error: str | None = None,
+    context_available: bool = False,
+) -> str:
+    """Deterministic, grounded opening line.
+
+    No workout claim is made unless the corresponding tool returned it.
     """
     name = safe_first_name(first_name)
-    if workout_tools_available:
-        name_clause = (
-            f" The authenticated user's first name is {name}; use it once in the greeting."
-            if name else " Do not invent a user name; greet without one."
+    intro = f"Hey {name}!" if name else "Hey!"
+    base = f"{intro} I'm SIFRA, your AI fitness coach. How are you doing today?"
+
+    if not context_available:
+        return base
+    if plan_error:
+        return f"{base} I'm having trouble loading your workout plan right now. We can try again in a moment."
+    if _workout_in_progress(current, status):
+        return (
+            f"{intro} Welcome back. I can see your workout is already in progress."
+            " Ready to continue where we left off?"
         )
-        return {"mode": "generate",
-                "instructions": WORKOUT_GREETING_INSTRUCTIONS + name_clause}
-    if name:
-        return {
-            "mode": "say",
-            "text": (
-                f"Hey {name}! I'm SIFRA, your AI fitness coach. I can help with exercise form "
-                "and general fitness questions. What would you like to work on today?"
-            ),
-        }
-    return {"mode": "say", "text": GENERAL_GREETING}
+
+    workout = _planned_workout(plan)
+    if workout:
+        exercise = str(workout.get("exercise") or "your planned exercise").strip()
+        sets = workout.get("sets")
+        reps = workout.get("reps_target") or workout.get("reps")
+        target = ""
+        if sets and reps:
+            target = f": {sets} {'set' if int(sets) == 1 else 'sets'} of {reps} reps"
+        elif reps:
+            target = f": {reps} reps"
+        return (
+            f"{base} I checked your plan - we've got {exercise} lined up{target}."
+            " Ready to get started?"
+        )
+
+    return (
+        f"{base} We don't have a workout plan yet."
+        " Let's figure out a starting point based on your goals."
+    )
+
+
+async def _call_tool(tools_by_name: dict, name: str, arguments: dict) -> dict:
+    tool = tools_by_name.get(name)
+    if tool is None:
+        raise LookupError(f"tool {name} is not available")
+    result = await tool(arguments)
+    return result if isinstance(result, dict) else {"ok": True, "data": str(result)}
+
+
+async def collect_greeting_context(tools: list, workout_id: str | None = None) -> dict:
+    """Invoke the real MCP read tools before the greeting is spoken."""
+    by_name = {getattr(tool.info, "name", ""): tool for tool in tools}
+    context: dict = {}
+    try:
+        plan = await _call_tool(by_name, "get_workout_plan", {})
+        if plan.get("ok") is False:
+            context["plan_error"] = str(plan.get("error") or "workout plan unavailable")
+        else:
+            context["plan"] = plan
+    except Exception as exc:  # noqa: BLE001 - greeting must never crash a session
+        context["plan_error"] = type(exc).__name__
+
+    try:
+        context["current"] = await _call_tool(by_name, "get_current_exercise", {})
+    except Exception:  # noqa: BLE001
+        context["current"] = None
+
+    if workout_id:
+        try:
+            context["status"] = await _call_tool(
+                by_name, "get_workout_status", {"workout_id": workout_id}
+            )
+        except Exception:  # noqa: BLE001
+            context["status"] = None
+    return context
 
 
 def current_time_payload(timezone_name: str, now: datetime | None = None) -> dict:
@@ -169,11 +230,21 @@ class SifraCoachAgent(Agent):
         if self._greeted:
             return
         self._greeted = True
-        action = greeting_action(self.workout_tools_available, self.user_first_name)
-        if action["mode"] == "generate":
-            self.session.generate_reply(instructions=action["instructions"])
+
+        if self.workout_tools_available:
+            context = await collect_greeting_context(
+                self.tools, self.bridge.context.workout_id
+            )
+            text = build_greeting(
+                self.user_first_name, context_available=True, **context
+            )
         else:
-            self.session.say(action["text"])
+            text = build_greeting(self.user_first_name)
+
+        try:
+            self.session.say(text, add_to_chat_ctx=True)
+        except Exception as exc:  # noqa: BLE001 - voice must not crash the session
+            log_event(logger, "greeting_failed", error_type=type(exc).__name__)
 
     async def on_user_turn_completed(self, turn_ctx: ChatContext, new_message: ChatMessage) -> None:
         text = new_message.text_content

@@ -128,40 +128,159 @@ def test_tool_call_only_stream_gets_no_fallback():
     assert len(_collect(_guard_empty_response(stream()))) == 1
 
 
-def test_greeting_is_workout_aware_only_when_tools_exist():
-    from app.voice.agent import greeting_action
+def test_greeting_without_context_is_only_an_introduction():
+    from app.voice.agent import build_greeting
 
-    grounded = greeting_action(True)
-    assert grounded["mode"] == "generate"
-    assert "get_workout_plan" in grounded["instructions"]
-    assert "Never invent" in grounded["instructions"]
-    assert "cannot create or modify workouts" in grounded["instructions"]
-
-    plain = greeting_action(False)
-    assert plain["mode"] == "say"
-    assert "workout plan" not in plain["text"].lower()
+    text = build_greeting()
+    assert text.startswith("Hey!")
+    assert "SIFRA" in text and "AI fitness coach" in text
+    assert "workout plan" not in text.lower()
 
 
-def test_greeting_uses_verified_name_and_active_workout_context():
-    from app.voice.agent import greeting_action, safe_first_name
+def test_greeting_uses_verified_name_and_real_plan():
+    from app.voice.agent import build_greeting
 
-    action = greeting_action(True, "Prathamesh")
-    assert "Prathamesh" in action["instructions"]
-    assert "get_current_exercise" in action["instructions"]
-    assert "get_workout_status" in action["instructions"]
-    assert "what do you want to do today" in action["instructions"]  # explicitly forbidden
-    assert "Do not repeat this greeting" in action["instructions"]
-    assert "no plan yet" in action["instructions"]
-    assert "could not load the plan" in action["instructions"]
-    assert "already in progress" in action["instructions"]
+    plan = {"ok": True, "active": [{"exercise": "Squats", "sets": 1, "reps_target": 10}]}
+    text = build_greeting("Prathamesh", plan=plan, context_available=True)
+    assert text.startswith("Hey Prathamesh!")
+    assert "Squats" in text
+    assert "1 set of 10 reps" in text
+    assert "Ready to get started" in text
+    assert "what do you want to do" not in text.lower()
 
-    unnamed = greeting_action(True, None)
-    assert "Do not invent a user name" in unnamed["instructions"]
+
+def test_greeting_handles_active_workout():
+    from app.voice.agent import build_greeting
+
+    current = {"ok": True, "available": True, "workout": {"completed": False}}
+    text = build_greeting("Prathamesh", current=current, context_available=True)
+    assert "Welcome back" in text
+    assert "in progress" in text
+    assert "Ready to continue" in text
+
+
+def test_greeting_handles_no_plan_failure_and_missing_name():
+    from app.voice.agent import build_greeting
+
+    no_plan = build_greeting("Prathamesh", plan={"ok": True, "active": []},
+                             context_available=True)
+    assert "don't have a workout plan" in no_plan
+    assert "goals" in no_plan
+
+    failed = build_greeting("Prathamesh", plan_error="timeout", context_available=True)
+    assert "trouble loading your workout plan" in failed
+    assert "Squats" not in failed
+
+    unnamed = build_greeting(
+        None, plan={"ok": True, "active": [{"exercise": "Push-ups"}]},
+        context_available=True,
+    )
+    assert unnamed.startswith("Hey!")
+    assert "None" not in unnamed
+
+
+def test_greeting_context_invokes_the_real_tools():
+    import asyncio
+    from types import SimpleNamespace
+    from app.voice.agent import collect_greeting_context
+
+    class FakeTool:
+        def __init__(self, name, result):
+            self.info = SimpleNamespace(name=name)
+            self.result = result
+            self.calls = []
+
+        async def __call__(self, arguments):
+            self.calls.append(arguments)
+            return self.result
+
+    plan = FakeTool("get_workout_plan", {"ok": True, "active": [{"exercise": "Squats"}]})
+    current = FakeTool("get_current_exercise", {"ok": True, "available": False})
+    status = FakeTool("get_workout_status", {"ok": True, "workout": {"completed": True}})
+
+    context = asyncio.run(collect_greeting_context([plan, current, status], "w-1"))
+    assert plan.calls == [{}]
+    assert current.calls == [{}]
+    assert status.calls == [{"workout_id": "w-1"}]
+    assert context["plan"]["active"]
+
+
+def test_greeting_context_reports_tool_failure_honestly():
+    import asyncio
+    from types import SimpleNamespace
+    from app.voice.agent import build_greeting, collect_greeting_context
+
+    class FailingTool:
+        info = SimpleNamespace(name="get_workout_plan")
+
+        async def __call__(self, arguments):
+            raise RuntimeError("backend down")
+
+    context = asyncio.run(collect_greeting_context([FailingTool()]))
+    assert context["plan_error"] == "RuntimeError"
+    text = build_greeting("P", context_available=True, **context)
+    assert "trouble loading your workout plan" in text
+
+
+def test_first_name_is_sanitized():
+    from app.voice.agent import safe_first_name
 
     assert safe_first_name("Prathamesh") == "Prathamesh"
     assert safe_first_name("bad\nname") is None
     assert safe_first_name("A" * 41) is None
-    assert greeting_action(False, "Prathamesh")["text"].startswith("Hey Prathamesh")
+
+
+def test_on_enter_speaks_one_grounded_greeting_and_never_repeats():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import PropertyMock, patch
+
+    from livekit.agents import Agent
+
+    from app.config.settings import Settings
+    from app.voice.agent import SifraCoachAgent
+    from app.voice.bridge import VoiceCoachBridge
+
+    class FakeTool:
+        def __init__(self, name, result):
+            self.info = SimpleNamespace(name=name)
+            self.result = result
+            self.calls = []
+
+        async def __call__(self, arguments):
+            self.calls.append(arguments)
+            return self.result
+
+    class FakeSession:
+        def __init__(self):
+            self.said = []
+
+        def say(self, text, **kwargs):
+            self.said.append(text)
+
+    plan = FakeTool("get_workout_plan",
+                    {"ok": True, "active": [{"exercise": "Squats", "sets": 1, "reps_target": 10}]})
+    current = FakeTool("get_current_exercise", {"ok": True, "available": False})
+    status = FakeTool("get_workout_status", {"ok": True, "workout": {"completed": True}})
+
+    bridge = VoiceCoachBridge("s", Settings())
+    bridge.context.update(workout_id="w-1")
+    agent = SifraCoachAgent(bridge, workout_tools_available=True,
+                            user_first_name="Prathamesh")
+    agent._tools = [plan, current, status]
+    session = FakeSession()
+
+    with patch.object(Agent, "session", new_callable=PropertyMock) as session_prop:
+        session_prop.return_value = session
+        asyncio.run(agent.on_enter())
+        asyncio.run(agent.on_enter())  # reconnect/re-render must not greet twice
+
+    assert len(session.said) == 1
+    assert session.said[0].startswith("Hey Prathamesh!")
+    assert "Squats" in session.said[0]
+    assert plan.calls == [{}]
+    assert current.calls == [{}]
+    assert status.calls == [{"workout_id": "w-1"}]
 
 
 def test_current_time_uses_runtime_clock_and_timezone():
@@ -178,3 +297,23 @@ def test_current_time_uses_runtime_clock_and_timezone():
 
     fallback = current_time_payload("Not/AZone", now=fixed)
     assert fallback["timezone"] == "Asia/Kolkata"
+
+
+def test_on_enter_does_not_crash_when_speech_fails():
+    import asyncio
+    from unittest.mock import PropertyMock, patch
+
+    from livekit.agents import Agent
+
+    from app.config.settings import Settings
+    from app.voice.agent import SifraCoachAgent
+    from app.voice.bridge import VoiceCoachBridge
+
+    class FailingSession:
+        def say(self, text, **kwargs):
+            raise RuntimeError("tts down")
+
+    agent = SifraCoachAgent(VoiceCoachBridge("s", Settings()), user_first_name="P")
+    with patch.object(Agent, "session", new_callable=PropertyMock) as session_prop:
+        session_prop.return_value = FailingSession()
+        asyncio.run(agent.on_enter())  # must not raise
