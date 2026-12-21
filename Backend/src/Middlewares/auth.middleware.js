@@ -191,6 +191,26 @@ const protectRoute = async (req, res, next) => {
       });
     }
 
+    // Least privilege for voice-agent tokens: they exist only so the MCP
+    // bridge can read this user's workout data. They cannot mutate workouts
+    // or reach profile/auth routes.
+    if (decoded.scope === "voice_agent") {
+      const fullPath =
+        `${req.baseUrl || ""}${req.path || ""}`.replace(/\/+$/, "") || "/";
+      const readOnly = req.method === "GET" || req.method === "HEAD";
+      const allowed =
+        readOnly &&
+        (fullPath === "/api/workouts" ||
+          fullPath === "/api/workouts/stats" ||
+          /^\/api\/workouts\/[^/]+$/.test(fullPath));
+      if (!allowed) {
+        return res.status(403).json({
+          success: false,
+          message: "Voice agent token is limited to read-only workout access.",
+        });
+      }
+    }
+
     req.user = decoded;
     next();
   } catch (error) {

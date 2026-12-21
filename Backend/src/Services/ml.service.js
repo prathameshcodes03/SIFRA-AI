@@ -32,30 +32,6 @@ const getPredictionUrl = () => {
   }
 };
 
-const getFormQualityUrl = () => {
-  const serviceUrl = process.env.ML_SERVICE_URL;
-
-  if (!serviceUrl) {
-    throw new MlServiceError(
-      "ML prediction service is not configured.",
-      503,
-    );
-  }
-
-  try {
-    let normalizedUrl = serviceUrl.trim();
-    if (!/^https?:\/\//i.test(normalizedUrl)) {
-      normalizedUrl = `https://${normalizedUrl}`;
-    }
-    return new URL("/predict_form_quality", normalizedUrl).toString();
-  } catch {
-    throw new MlServiceError(
-      "ML prediction service is not configured correctly.",
-      503,
-    );
-  }
-};
-
 const requestFormPrediction = async (features) => {
   const result = await requestFormPredictionDetailed(features);
   return result.prediction;
@@ -160,66 +136,6 @@ const requestFormPredictionDetailed = async (features) => {
 };
 
 
-/**
- * Per-exercise form-quality (correct / incorrect) via FastAPI /predict_form_quality.
- * Additive; does not replace requestFormPrediction. Confidence is NOT forwarded
- * as trustworthy; it is only passed through if a number is actually returned,
- * and callers must check `calibrated`. Malformed responses -> MlServiceError.
- */
-const requestFormQualityDetailed = async (payload) => {
-  const abortController = new AbortController();
-  const timeout = setTimeout(
-    () => abortController.abort(),
-    ML_REQUEST_TIMEOUT_MS,
-  );
-
-  try {
-    const headers = { "Content-Type": "application/json" };
-    const mlSecret = process.env.ML_SERVICE_SECRET;
-    if (mlSecret) headers["X-ML-Service-Secret"] = mlSecret;
-
-    const response = await fetch(getFormQualityUrl(), {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload),
-      signal: abortController.signal,
-    });
-
-    let responseBody;
-    try { responseBody = await response.json(); }
-    catch { throw new MlServiceError("ML prediction service returned an invalid response.", 502); }
-
-    if (!response.ok) {
-      console.error("ML FORM-QUALITY ERROR:", { status: response.status, response: responseBody });
-      throw new MlServiceError("ML form-quality service could not process this request.", response.status === 422 ? 422 : 502);
-    }
-
-    const validLabels = ["correct", "incorrect"];
-    if (
-      responseBody.exercise !== payload.exercise ||
-      typeof responseBody.prediction !== "string" ||
-      !validLabels.includes(responseBody.prediction)
-    ) {
-      throw new MlServiceError("ML prediction service returned an invalid response.", 502);
-    }
-
-    return {
-      prediction: responseBody.prediction,
-      confidence: typeof responseBody.confidence === "number" && Number.isFinite(responseBody.confidence) ? responseBody.confidence : null,
-      calibrated: responseBody.calibrated === true,
-      form_label: typeof responseBody.form_label === "string" ? responseBody.form_label : responseBody.prediction,
-      feature_columns: Array.isArray(responseBody.feature_columns) ? responseBody.feature_columns : null,
-      label_mapping: responseBody.label_mapping && typeof responseBody.label_mapping === "object" ? responseBody.label_mapping : { incorrect: 0, correct: 1 },
-      model: typeof responseBody.model === "string" ? responseBody.model : null,
-    };
-  } catch (error) {
-    if (error instanceof MlServiceError) throw error;
-    if (error.name === "AbortError") throw new MlServiceError("ML prediction service timed out.", 504);
-    console.error("ML FORM-QUALITY CONNECTION ERROR:", error);
-    throw new MlServiceError("ML prediction service is unavailable.", 503);
-  } finally { clearTimeout(timeout); }
-};
-
 const getSequenceUrl = (exercise) => {
   const serviceUrl = process.env.ML_SERVICE_URL;
   if (!serviceUrl) {
@@ -273,10 +189,71 @@ const requestSequencePrediction = async (exercise, frames) => {
   } finally { clearTimeout(timeout); }
 };
 
+const getPushupMp33Url = () => {
+  const serviceUrl = process.env.ML_SERVICE_URL;
+  if (!serviceUrl) throw new MlServiceError("ML prediction service is not configured.", 503);
+  try {
+    let normalizedUrl = serviceUrl.trim();
+    if (!/^https?:\/\//i.test(normalizedUrl)) normalizedUrl = `https://${normalizedUrl}`;
+    return new URL("/predict_pushup_mp33_sequence", normalizedUrl).toString();
+  } catch {
+    throw new MlServiceError("ML prediction service is not configured correctly.", 503);
+  }
+};
+
+/**
+ * Separate MediaPipe-common-13 Push-up model. Additive: the original
+ * REHAB24-6 route and model are untouched.
+ */
+const requestPushupMp33Prediction = async (frames) => {
+  const abortController = new AbortController();
+  const timeout = setTimeout(() => abortController.abort(), ML_REQUEST_TIMEOUT_MS);
+  try {
+    const headers = { "Content-Type": "application/json" };
+    const mlSecret = process.env.ML_SERVICE_SECRET;
+    if (mlSecret) headers["X-ML-Service-Secret"] = mlSecret;
+
+    const response = await fetch(getPushupMp33Url(), {
+      method: "POST", headers, body: JSON.stringify({ frames }),
+      signal: abortController.signal,
+    });
+    let body;
+    try { body = await response.json(); }
+    catch { throw new MlServiceError("ML prediction service returned an invalid response.", 502); }
+
+    if (!response.ok) {
+      console.error("ML PUSHUP MP33 ERROR:", { status: response.status });
+      throw new MlServiceError("ML Push-up assessment could not process this request.",
+        response.status === 422 ? 422 : response.status === 503 ? 503 : 502);
+    }
+    if (body.exercise !== "pushup" || !["correct", "incorrect"].includes(body.prediction) ||
+        ![0, 1].includes(body.label) || typeof body.probability_correct !== "number" ||
+        !Number.isFinite(body.probability_correct) ||
+        body.input_schema !== "mediapipe33_common13_xy_16frames") {
+      throw new MlServiceError("ML prediction service returned an invalid response.", 502);
+    }
+    return {
+      exercise: "pushup",
+      prediction: body.prediction,
+      label: body.label,
+      probability_correct: body.probability_correct,
+      calibrated: body.calibrated === true,
+      model: typeof body.model === "string" ? body.model : null,
+      input_schema: body.input_schema,
+      cross_domain: body.cross_domain === true,
+    };
+  } catch (error) {
+    if (error instanceof MlServiceError) throw error;
+    if (error.name === "AbortError") throw new MlServiceError("ML prediction service timed out.", 504);
+    console.error("ML PUSHUP MP33 CONNECTION ERROR:", error);
+    throw new MlServiceError("ML prediction service is unavailable.", 503);
+  } finally { clearTimeout(timeout); }
+};
+
 module.exports = {
   MlServiceError,
   requestFormPrediction,
   requestFormPredictionDetailed,
-  requestFormQualityDetailed,
   requestSequencePrediction,
+  requestPushupMp33Prediction,
 };

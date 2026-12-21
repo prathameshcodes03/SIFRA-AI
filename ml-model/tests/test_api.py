@@ -85,15 +85,16 @@ def test_legacy_predictor_semantics_are_stable(client, angles, expected):
     assert response.json()["prediction"] == expected
 
 
-def test_form_quality_is_honestly_unavailable(client):
-    # The original form_quality_predictor implementation and its
-    # form_quality_v1 artifacts were not recoverable. The endpoint must say so
-    # rather than fabricate a label.
+def test_form_quality_endpoint_is_retired(client):
+    # The original form_quality_predictor and its form_quality_v1 artifacts
+    # could not be recovered, and no active application workflow calls it.
+    # The dependency was retired rather than faked.
     response = client.post(
         "/predict_form_quality",
         json={"exercise": "squat", "features": {"knee_angle": 90}},
     )
-    assert response.status_code == 503
+    assert response.status_code == 404
+    assert "/predict_form_quality" not in client.get("/openapi.json").json()["paths"]
 
 
 def test_missing_secret_fails_closed_in_production(client, monkeypatch):
@@ -119,3 +120,13 @@ def test_secret_is_enforced_when_configured(client, monkeypatch):
         headers={"X-ML-Service-Secret": "expected-secret"},
     )
     assert response.status_code == 200
+
+
+def test_oversized_request_is_rejected(client):
+    payload = b"x" * (1048576 + 1)
+    response = client.post(
+        "/predict",
+        content=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 413

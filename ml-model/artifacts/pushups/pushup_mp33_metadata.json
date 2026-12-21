@@ -1,0 +1,351 @@
+{
+  "exercise": "pushup",
+  "model_name": "Logistic Regression (MediaPipe common-13)",
+  "task": "binary_classification",
+  "classes": {
+    "0": "incorrect",
+    "1": "correct"
+  },
+  "schema_version": "mediapipe33_common13_xy_v1",
+  "input_schema": "mediapipe33_common13_xy_16frames",
+  "source_training_schema": "rehab24_6_26joint_xy_16frames",
+  "feature_columns": [
+    "lm00_x_mean",
+    "lm00_y_mean",
+    "lm00_x_std",
+    "lm00_y_std",
+    "lm00_x_range",
+    "lm00_y_range",
+    "lm11_x_mean",
+    "lm11_y_mean",
+    "lm11_x_std",
+    "lm11_y_std",
+    "lm11_x_range",
+    "lm11_y_range",
+    "lm12_x_mean",
+    "lm12_y_mean",
+    "lm12_x_std",
+    "lm12_y_std",
+    "lm12_x_range",
+    "lm12_y_range",
+    "lm13_x_mean",
+    "lm13_y_mean",
+    "lm13_x_std",
+    "lm13_y_std",
+    "lm13_x_range",
+    "lm13_y_range",
+    "lm14_x_mean",
+    "lm14_y_mean",
+    "lm14_x_std",
+    "lm14_y_std",
+    "lm14_x_range",
+    "lm14_y_range",
+    "lm15_x_mean",
+    "lm15_y_mean",
+    "lm15_x_std",
+    "lm15_y_std",
+    "lm15_x_range",
+    "lm15_y_range",
+    "lm16_x_mean",
+    "lm16_y_mean",
+    "lm16_x_std",
+    "lm16_y_std",
+    "lm16_x_range",
+    "lm16_y_range",
+    "lm23_x_mean",
+    "lm23_y_mean",
+    "lm23_x_std",
+    "lm23_y_std",
+    "lm23_x_range",
+    "lm23_y_range",
+    "lm24_x_mean",
+    "lm24_y_mean",
+    "lm24_x_std",
+    "lm24_y_std",
+    "lm24_x_range",
+    "lm24_y_range",
+    "lm25_x_mean",
+    "lm25_y_mean",
+    "lm25_x_std",
+    "lm25_y_std",
+    "lm25_x_range",
+    "lm25_y_range",
+    "lm26_x_mean",
+    "lm26_y_mean",
+    "lm26_x_std",
+    "lm26_y_std",
+    "lm26_x_range",
+    "lm26_y_range",
+    "lm27_x_mean",
+    "lm27_y_mean",
+    "lm27_x_std",
+    "lm27_y_std",
+    "lm27_x_range",
+    "lm27_y_range",
+    "lm28_x_mean",
+    "lm28_y_mean",
+    "lm28_x_std",
+    "lm28_y_std",
+    "lm28_x_range",
+    "lm28_y_range",
+    "lm00_speed_mean",
+    "lm00_speed_std",
+    "lm11_speed_mean",
+    "lm11_speed_std",
+    "lm12_speed_mean",
+    "lm12_speed_std",
+    "lm13_speed_mean",
+    "lm13_speed_std",
+    "lm14_speed_mean",
+    "lm14_speed_std",
+    "lm15_speed_mean",
+    "lm15_speed_std",
+    "lm16_speed_mean",
+    "lm16_speed_std",
+    "lm23_speed_mean",
+    "lm23_speed_std",
+    "lm24_speed_mean",
+    "lm24_speed_std",
+    "lm25_speed_mean",
+    "lm25_speed_std",
+    "lm26_speed_mean",
+    "lm26_speed_std",
+    "lm27_speed_mean",
+    "lm27_speed_std",
+    "lm28_speed_mean",
+    "lm28_speed_std",
+    "global_movement_mean",
+    "global_movement_std",
+    "global_movement_max",
+    "body_width_mean",
+    "body_width_std",
+    "body_height_mean",
+    "body_height_std"
+  ],
+  "n_features": 111,
+  "joint_mapping": {
+    "0": {
+      "mediapipe": "nose",
+      "rehab_index": 4
+    },
+    "11": {
+      "mediapipe": "left_shoulder",
+      "rehab_index": 6
+    },
+    "12": {
+      "mediapipe": "right_shoulder",
+      "rehab_index": 11
+    },
+    "13": {
+      "mediapipe": "left_elbow",
+      "rehab_index": 7
+    },
+    "14": {
+      "mediapipe": "right_elbow",
+      "rehab_index": 12
+    },
+    "15": {
+      "mediapipe": "left_wrist",
+      "rehab_index": 8
+    },
+    "16": {
+      "mediapipe": "right_wrist",
+      "rehab_index": 13
+    },
+    "23": {
+      "mediapipe": "left_hip",
+      "rehab_index": 16
+    },
+    "24": {
+      "mediapipe": "right_hip",
+      "rehab_index": 21
+    },
+    "25": {
+      "mediapipe": "left_knee",
+      "rehab_index": 17
+    },
+    "26": {
+      "mediapipe": "right_knee",
+      "rehab_index": 22
+    },
+    "27": {
+      "mediapipe": "left_ankle",
+      "rehab_index": 18
+    },
+    "28": {
+      "mediapipe": "right_ankle",
+      "rehab_index": 23
+    }
+  },
+  "dataset": {
+    "path": "datasets/processed/pushup_processed.csv",
+    "provenance": "Genuine labelled REHAB24-6 Push-up sequences; common joints only.",
+    "participants": 10,
+    "sequences": 214
+  },
+  "training": {
+    "script": "scripts/train_pushup_mp33.py",
+    "seed": 42,
+    "sklearn_version": "1.6.1",
+    "split_policy": "participant-grouped; no frame-level splitting",
+    "candidates": [
+      0.01,
+      0.1,
+      1.0
+    ],
+    "chosen_C": 0.01,
+    "trained_at": "2026-12-21T09:53:45.796142+00:00"
+  },
+  "evaluation": {
+    "schema_version": "mediapipe33_common13_xy_v1",
+    "model": "LogisticRegression",
+    "n_features": 111,
+    "sequences": 214,
+    "participants": 10,
+    "class_counts": {
+      "0": 110,
+      "1": 104
+    },
+    "split": {
+      "rehab24_6:7": "train",
+      "rehab24_6:3": "train",
+      "rehab24_6:2": "train",
+      "rehab24_6:8": "train",
+      "rehab24_6:5": "train",
+      "rehab24_6:6": "train",
+      "rehab24_6:9": "validation",
+      "rehab24_6:4": "validation",
+      "rehab24_6:1": "test",
+      "rehab24_6:10": "test"
+    },
+    "split_class_balance": {
+      "train": {
+        "0": 72,
+        "1": 52
+      },
+      "validation": {
+        "0": 22,
+        "1": 20
+      },
+      "test": {
+        "0": 16,
+        "1": 32
+      }
+    },
+    "selection": [
+      {
+        "C": 0.01,
+        "validation_balanced_accuracy": 0.7818
+      },
+      {
+        "C": 0.1,
+        "validation_balanced_accuracy": 0.7114
+      },
+      {
+        "C": 1.0,
+        "validation_balanced_accuracy": 0.6614
+      }
+    ],
+    "chosen_C": 0.01,
+    "validation": {
+      "accuracy": 0.9762,
+      "balanced_accuracy": 0.9773,
+      "precision_macro": 0.9762,
+      "recall_macro": 0.9773,
+      "macro_f1": 0.9762,
+      "confusion_matrix": [
+        [
+          21,
+          1
+        ],
+        [
+          0,
+          20
+        ]
+      ],
+      "n": 42
+    },
+    "test": {
+      "accuracy": 0.9583,
+      "balanced_accuracy": 0.9375,
+      "precision_macro": 0.9706,
+      "recall_macro": 0.9375,
+      "macro_f1": 0.9515,
+      "confusion_matrix": [
+        [
+          14,
+          2
+        ],
+        [
+          0,
+          32
+        ]
+      ],
+      "n": 48
+    },
+    "test_per_participant": {
+      "rehab24_6:1": {
+        "accuracy": 0.9688,
+        "balanced_accuracy": 0.95,
+        "precision_macro": 0.9783,
+        "recall_macro": 0.95,
+        "macro_f1": 0.9626,
+        "confusion_matrix": [
+          [
+            9,
+            1
+          ],
+          [
+            0,
+            22
+          ]
+        ],
+        "n": 32
+      },
+      "rehab24_6:10": {
+        "accuracy": 0.9375,
+        "balanced_accuracy": 0.9167,
+        "precision_macro": 0.9545,
+        "recall_macro": 0.9167,
+        "macro_f1": 0.9307,
+        "confusion_matrix": [
+          [
+            5,
+            1
+          ],
+          [
+            0,
+            10
+          ]
+        ],
+        "n": 16
+      }
+    },
+    "lopo_all_participants": {
+      "accuracy": 0.7617,
+      "balanced_accuracy": 0.7632,
+      "precision_macro": 0.7653,
+      "recall_macro": 0.7632,
+      "macro_f1": 0.7614,
+      "confusion_matrix": [
+        [
+          78,
+          32
+        ],
+        [
+          19,
+          85
+        ]
+      ],
+      "n": 214
+    }
+  },
+  "caveats": [
+    "Coordinates are cross-domain: Motive training joints vs MediaPipe webcam inference.",
+    "Probabilities are raw Logistic Regression outputs and are not calibrated.",
+    "The original 26-joint REHAB24-6 model is unchanged and remains the authoritative Push-up model.",
+    "Webcam accuracy is unvalidated until physical-device testing."
+  ],
+  "artifact": "artifacts/pushups/pushup_mp33_pipeline.joblib",
+  "artifact_sha256": "92f669822b320141f2f3b9ee967a070bc7633d2c4190c2d68fb6ea280c627cc1"
+}

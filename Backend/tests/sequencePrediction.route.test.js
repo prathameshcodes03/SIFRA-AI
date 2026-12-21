@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 
 const app = require("../src/app.js");
-const { validateSequenceFrames } = require("../src/Controllers/formPrediction.controller.js");
+const { validateSequenceFrames, validatePushupMp33Frames } = require("../src/Controllers/formPrediction.controller.js");
 
 let server; let basePort; let stub; let stubPort; let stubHandler;
 
@@ -17,11 +17,12 @@ test.before(async () => {
     req.on("end", () => {
       if (stubHandler) return stubHandler(req, res, raw);
       const payload = JSON.parse(raw || "{}");
-      const exercise = req.url.includes("pushup") ? "pushup" : "squat";
+      const isMp33 = req.url.includes("pushup_mp33");
+      const exercise = isMp33 || req.url.includes("pushup") ? "pushup" : "squat";
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify({ exercise, prediction: "incorrect", label: 0,
         probability_correct: 0.21, calibrated: false, model: "stub",
-        input_schema: "stub_schema" }));
+        input_schema: isMp33 ? "mediapipe33_common13_xy_16frames" : "stub_schema" }));
     });
   });
   await new Promise((r) => stub.listen(0, r));
@@ -50,6 +51,15 @@ const post = (path, payload) => new Promise((resolve, reject) => {
 test("validate: accepts a complete squat sequence", () => {
   assert.ok(validateSequenceFrames({ frames: squatFrames() }, "squat").frames);
 });
+test("validate: MP33 push-up accepts 33 landmarks and rejects 26 or short input", () => {
+  assert.ok(validatePushupMp33Frames({ frames: squatFrames() }).frames);
+  const pushup26 = Array.from({ length: 16 }, () =>
+    Array.from({ length: 26 }, () => [0.5, 0.5]));
+  assert.ok(validatePushupMp33Frames({ frames: pushup26 }).error);
+  assert.ok(validatePushupMp33Frames({ frames: squatFrames().slice(0, 15) }).error);
+  const bad = squatFrames(); bad[2][4][1] = NaN;
+  assert.ok(validatePushupMp33Frames({ frames: bad }).error);
+});
 test("validate: rejects wrong frame count, landmark count, exercise and non-finite values", () => {
   assert.ok(validateSequenceFrames({ frames: squatFrames().slice(0, 15) }, "squat").error);
   assert.ok(validateSequenceFrames({ frames: squatFrames() }, "pushup").error);
@@ -71,6 +81,19 @@ test("route: squat sequence returns the ML prediction", async () => {
   assert.equal(r.body.prediction, "incorrect");
   assert.equal(r.body.label, 0);
   assert.ok(r.body.probability_correct >= 0 && r.body.probability_correct <= 1);
+});
+test("route: MediaPipe push-up sequence returns the separate model prediction", async () => {
+  const r = await post("/api/workout/predict_pushup_mp33_sequence", { frames: squatFrames() });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.exercise, "pushup");
+  assert.equal(r.body.input_schema, "mediapipe33_common13_xy_16frames");
+  assert.equal(r.body.calibrated, false);
+});
+test("route: MediaPipe push-up rejects 26-joint input with 400", async () => {
+  const pushup26 = Array.from({ length: 16 }, () =>
+    Array.from({ length: 26 }, () => [0.5, 0.5]));
+  const r = await post("/api/workout/predict_pushup_mp33_sequence", { frames: pushup26 });
+  assert.equal(r.status, 400);
 });
 test("route: invalid payload is rejected with 400 before reaching the ML service", async () => {
   const r = await post("/api/workout/predict_sequence/squat", { frames: squatFrames().slice(0, 2) });

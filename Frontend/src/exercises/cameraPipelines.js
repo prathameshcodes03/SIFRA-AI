@@ -14,6 +14,8 @@
  * stream.
  */
 
+import { PUSHUP_ESTIMATOR_SCHEMA } from "./pushupPoseEstimator";
+
 export const POSE_MODEL_MEDIAPIPE_33 = "mediapipe_pose_33";
 
 const BASE_CAMERA = Object.freeze({
@@ -39,14 +41,19 @@ export const CAMERA_PIPELINES = Object.freeze({
     label: "Push-up",
     poseModel: POSE_MODEL_MEDIAPIPE_33,
     landmarks: 33,
-    sequenceSchema: "rehab24_6_26joint_xy_16frames",
-    sequenceMlEnabled: false,
+    sequenceSchema: "mediapipe33_common13_xy_16frames",
+    poseEstimatorSchema: PUSHUP_ESTIMATOR_SCHEMA,
+    // The original REHAB24-6 estimator is still unavailable; the live ML path
+    // is the separate MediaPipe common-13 model instead.
+    poseEstimatorAvailable: false,
+    sequenceMlEnabled: true,
     // The legacy angle model is not the 26-joint Push-up model. Showing its
     // Push-up labels as ML form verdicts would overstate what was measured.
     legacyAngleMlEnabled: false,
     mlUnavailableLabel: "ML: UNAVAILABLE",
-    mlUnavailableMessage:
-      "Push-up ML needs the REHAB24-6 26-joint input. Rule-based coaching and rep tracking remain active.",
+    mlUnavailableMessage: "",
+    mlDisclaimer:
+      "Separate MediaPipe common-13 Push-up model trained from genuine Push-up labels. Cross-domain and uncalibrated; webcam quality is pending physical validation.",
     cameraConstraints: BASE_CAMERA,
   }),
 });

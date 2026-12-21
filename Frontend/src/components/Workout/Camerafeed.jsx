@@ -536,9 +536,9 @@ const Camerafeed = ({
         lastSetRepsRef.current = result.setReps;
         setCompletedReps(result.setReps);
 
-        // ML sequence assessment for the completed Squat repetition: exactly
-        // one submission per rep, guarded against duplicates and stale replies.
-        if (canonicalExercise === "squat" && sequenceAssessorRef.current) {
+        // ML sequence assessment for the completed repetition: exactly one
+        // submission per rep, guarded against duplicates and stale replies.
+        if (sequenceAssessorRef.current) {
           const justCompleted = Math.max(completedReps, 1);
           for (let i = 0; i < justCompleted; i += 1) {
             repCounterRef.current += 1;
@@ -1099,7 +1099,7 @@ const Camerafeed = ({
                 produced from MediaPipe-33. Rule-based coaching stays separate. */}
             {sequenceAssessment.status !== "IDLE" && (
               <span
-                title={sequenceAssessment.message || ""}
+                title={sequenceAssessment.message || activePipeline?.mlDisclaimer || ""}
                 className={`rounded-xl border px-2 py-1 sm:px-3 py-1.5 font-mono text-xs font-medium shadow-md backdrop-blur-md ${
                   sequenceAssessment.status === "GOOD"
                     ? "border-emerald-500/40 bg-emerald-950/80 text-emerald-300"
@@ -1113,9 +1113,9 @@ const Camerafeed = ({
               >
                 {sequenceAssessment.status === "ANALYZING" && "ML: ANALYZING…"}
                 {sequenceAssessment.status === "GOOD" &&
-                  `ML: GOOD FORM${sequenceAssessment.result?.probabilityCorrect != null ? ` (p=${sequenceAssessment.result.probabilityCorrect.toFixed(2)})` : ""}`}
+                  `ML${sequenceAssessment.result?.crossDomain ? " (MP33, experimental)" : ""}: GOOD FORM${sequenceAssessment.result?.probabilityCorrect != null ? ` (raw p=${sequenceAssessment.result.probabilityCorrect.toFixed(2)})` : ""}`}
                 {sequenceAssessment.status === "FORM_ISSUE" &&
-                  `ML: FORM ISSUE${sequenceAssessment.result?.probabilityCorrect != null ? ` (p=${sequenceAssessment.result.probabilityCorrect.toFixed(2)})` : ""}`}
+                  `ML${sequenceAssessment.result?.crossDomain ? " (MP33, experimental)" : ""}: FORM ISSUE${sequenceAssessment.result?.probabilityCorrect != null ? ` (raw p=${sequenceAssessment.result.probabilityCorrect.toFixed(2)})` : ""}`}
                 {sequenceAssessment.status === "UNCERTAIN" && "ML: UNCERTAIN"}
                 {sequenceAssessment.status === "ERROR" && "ML: ERROR"}
                 {sequenceAssessment.status === "UNAVAILABLE" &&

@@ -1,8 +1,8 @@
 const express = require("express");
 const {
   predictWorkoutForm,
-  predictWorkoutFormQuality,
   predictSequenceForm,
+  predictPushupMp33Sequence,
 } = require("../Controllers/formPrediction.controller");
 const {
   predictVideoForm,
@@ -16,10 +16,11 @@ const router = express.Router();
 
 router.post("/predict", mlPredictionLimiter, predictWorkoutForm);
 
-router.post("/predict_form_quality", mlPredictionLimiter, predictWorkoutFormQuality);
-
 // Sequence models: /predict_sequence/squat | /predict_sequence/pushup
 router.post("/predict_sequence/:exercise", mlPredictionLimiter, predictSequenceForm);
+
+// Separate MediaPipe-common-13 Push-up model (16 frames x 33 landmarks).
+router.post("/predict_pushup_mp33_sequence", mlPredictionLimiter, predictPushupMp33Sequence);
 
 // Video-based assessment of the frozen Squat/Push-up models. Additive: the
 // angle-based routes above are unchanged. Authenticated and rate-limited.

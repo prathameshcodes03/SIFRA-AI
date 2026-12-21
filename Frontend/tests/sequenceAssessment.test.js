@@ -68,11 +68,25 @@ test("duplicate sequence key is not submitted twice", async () => {
   assert.equal(calls.length, 1);
 });
 
-test("push-up is blocked (26-joint schema required) without calling fetch", async () => {
+test("push-up MediaPipe sequence posts to the separate MP33 endpoint", async () => {
   const calls = [];
-  const r = await submitSequence({ exercise: "pushup", frames: frames33(), sequenceKey: "x", fetchImpl: okFetch(calls) });
-  assert.equal(r.status, "blocked");
-  assert.equal(calls.length, 0);
+  const sent = new Set();
+  const r = await submitSequence({
+    exercise: "pushup",
+    frames: frames33(),
+    sequenceKey: "pushup_rep1",
+    sentKeys: sent,
+    fetchImpl: okFetch(calls, {
+      exercise: "pushup", prediction: "correct", label: 1,
+      probability_correct: 0.8, calibrated: false,
+      input_schema: "mediapipe33_common13_xy_16frames", cross_domain: true,
+    }),
+  });
+  assert.equal(r.status, "ok");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/api/workout/predict_pushup_mp33_sequence");
+  assert.equal(r.result.crossDomain, true);
+  assert.equal(r.result.inputSchema, "mediapipe33_common13_xy_16frames");
 });
 
 test("invalid frames are rejected without calling fetch", async () => {
@@ -169,4 +183,23 @@ test("assessor: unavailable ML service maps to UNAVAILABLE", async () => {
   a.startSession(); fill(a);
   await a.completeRep(1);
   assert.equal(states[states.length - 1].status, "UNAVAILABLE");
+});
+
+test("assessor: push-up uses the MP33 buffer and endpoint", async () => {
+  const calls = [];
+  const states = [];
+  const a = createSequenceAssessor({
+    exercise: "pushup",
+    fetchImpl: okFetch(calls, {
+      exercise: "pushup", prediction: "incorrect", label: 0,
+      probability_correct: 0.2, calibrated: false,
+      input_schema: "mediapipe33_common13_xy_16frames", cross_domain: true,
+    }),
+    onState: (s) => states.push(s),
+  });
+  a.startSession(); fill(a);
+  const r = await a.completeRep(1);
+  assert.equal(r.status, "ok");
+  assert.equal(calls[0].url, "/api/workout/predict_pushup_mp33_sequence");
+  assert.deepEqual(states.map((s) => s.status), ["ANALYZING", "FORM_ISSUE"]);
 });

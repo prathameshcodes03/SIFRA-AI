@@ -14,8 +14,9 @@ const { createVoiceToken } = require("../Controllers/voice.controller");
 // Never returns LiveKit API keys or secrets.
 router.post("/token", protectRoute, voiceTokenLimiter, createVoiceToken);
 
-// POST /api/voice/coaching — rate-limited to protect ElevenLabs credits.
-router.post("/coaching", voiceLimiter, async (req, res) => {
+// POST /api/voice/coaching - authenticated and rate-limited to protect
+// ElevenLabs credits from anonymous abuse.
+router.post("/coaching", protectRoute, voiceLimiter, async (req, res) => {
   try {
     const { text } = req.body;
 

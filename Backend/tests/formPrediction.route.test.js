@@ -193,9 +193,9 @@ test("workout completion without auth is rejected", async () => {
   assert.equal(res.body.workout, undefined);
 });
 
-test("voice coaching rejects an empty text payload", async () => {
+test("voice coaching requires authentication", async () => {
   const res = await post("/api/voice/coaching", {});
 
-  assert.equal(res.status, 400);
+  assert.equal(res.status, 401);
   assert.equal(res.body.success, false);
 });

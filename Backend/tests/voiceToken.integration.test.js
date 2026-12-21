@@ -26,6 +26,7 @@ let otherUser;
 let ownedWorkout;
 let foreignWorkout;
 let userToken;
+let agentToken;
 
 const request = (method, path, { body, bearer, cookie } = {}) =>
   new Promise((resolve, reject) => {
@@ -92,6 +93,11 @@ test.before(async () => {
     process.env.JWT_SECRET,
     { expiresIn: "1h" },
   );
+  agentToken = jwt.sign(
+    { id: user.id, tv: user.tokenVersion ?? 0, scope: "voice_agent" },
+    process.env.JWT_SECRET,
+    { expiresIn: "15m" },
+  );
 });
 
 test.after(async () => {
@@ -142,6 +148,23 @@ test("agent Bearer token cannot read another user's workout", async () => {
     bearer: userToken,
   });
   assert.equal(res.status, 403);
+});
+
+test("agent token is read-only and cannot mutate workouts", async () => {
+  const res = await request("POST", "/api/workouts", {
+    bearer: agentToken,
+    body: { exercise: "Squat", sets: 1, reps: 1 },
+  });
+  assert.equal(res.status, 403);
+  assert.match(res.body.message, /read-only workout access/);
+});
+
+test("agent token cannot reach profile or auth routes", async () => {
+  const res = await request("GET", "/api/auth/me", { bearer: agentToken });
+  assert.equal(res.status, 403);
+
+  const profile = await request("GET", "/api/profile", { bearer: agentToken });
+  assert.equal(profile.status, 403);
 });
 
 test("token endpoint refuses a workout that belongs to another user", async () => {

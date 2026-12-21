@@ -5,16 +5,21 @@
  * to the backend sequence endpoint at most once per completed repetition.
  *
  * Contract notes:
- *  - Squat: the trained model consumes MediaPipe-33 sequences.
- *  - Push-up: the trained model consumes the REHAB24-6 26-joint schema, which
- *    the live MediaPipe-33 stream cannot reproduce without a verified mapping.
- *    submitSequence therefore refuses push-up live landmarks rather than
- *    sending wrong features.
+ *  - Squat: the trained XGBoost model consumes MediaPipe-33 sequences.
+ *  - Push-up: the ORIGINAL model consumes the REHAB24-6 26-joint schema and is
+ *    never fed MediaPipe data. The live camera uses a SEPARATE common-13 model
+ *    trained from the genuine Push-up labels; it is served by its own endpoint
+ *    and is explicitly cross-domain/uncalibrated.
  */
 
 export const SEQUENCE_FRAMES = 16;
 export const SQUAT_LANDMARKS = 33;
-export const PUSHUP_LANDMARKS = 26;
+// Live MediaPipe input for the separate Push-up common-13 model.
+export const PUSHUP_LANDMARKS = 33;
+export const PUSHUP_REHAB_LANDMARKS = 26;
+const SEQUENCE_LANDMARKS = { squat: SQUAT_LANDMARKS, pushup: PUSHUP_LANDMARKS };
+const PUSHUP_MP33_ENDPOINT = "/api/workout/predict_pushup_mp33_sequence";
+const SQUAT_ENDPOINT = "/api/workout/predict_sequence/squat";
 
 /**
  * Ring buffer of the last `frames` landmark frames.
@@ -63,10 +68,9 @@ export function createLandmarkBuffer({ frames = SEQUENCE_FRAMES, landmarks } = {
 export async function submitSequence({
   exercise, frames, sequenceKey, fetchImpl, apiBase = "", sentKeys = new Set(),
 }) {
-  const expected = exercise === "squat" ? SQUAT_LANDMARKS : PUSHUP_LANDMARKS;
-  if (exercise === "pushup") {
-    return { status: "blocked",
-      message: "Push-up ML assessment needs the REHAB24-6 26-joint schema; live MediaPipe-33 landmarks are not accepted." };
+  const expected = SEQUENCE_LANDMARKS[exercise];
+  if (!expected) {
+    return { status: "invalid", message: `unsupported exercise for sequence assessment: ${exercise}` };
   }
   if (!Array.isArray(frames) || frames.length !== SEQUENCE_FRAMES ||
       frames.some((f) => !Array.isArray(f) || f.length !== expected)) {
@@ -76,9 +80,10 @@ export async function submitSequence({
   if (sentKeys.has(sequenceKey)) return { status: "duplicate" };
   sentKeys.add(sequenceKey);
 
+  const endpoint = exercise === "pushup" ? PUSHUP_MP33_ENDPOINT : SQUAT_ENDPOINT;
   let response;
   try {
-    response = await fetchImpl(`${apiBase}/api/workout/predict_sequence/${exercise}`, {
+    response = await fetchImpl(`${apiBase}${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ frames }),
@@ -108,6 +113,8 @@ export async function submitSequence({
       label: body.label,
       probabilityCorrect: probability,
       calibrated: body.calibrated === true,
+      crossDomain: body.cross_domain === true,
+      inputSchema: body.input_schema ?? null,
       uncertain,  // display band only; NOT a validated threshold
       model: body.model ?? null,
     },
@@ -127,7 +134,7 @@ export async function submitSequence({
  */
 export function createSequenceAssessor({
   exercise, fetchImpl, apiBase = "", onState = () => {}, frames = SEQUENCE_FRAMES,
-  landmarks = exercise === "squat" ? SQUAT_LANDMARKS : PUSHUP_LANDMARKS,
+  landmarks = SEQUENCE_LANDMARKS[exercise] ?? 33,
 }) {
   const buffer = createLandmarkBuffer({ frames, landmarks });
   const sent = new Set();

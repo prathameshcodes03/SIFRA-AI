@@ -18,8 +18,22 @@ tests/               automated tests
 `src/sifra_ml` was restored after the local deletion: `inference/form_predictor.py`
 was recovered from Git history, while `features/sequence_features.py` and
 `features/pushup_compat.py` were reconstructed from the training notebooks and
-verified against the exported feature tables. `models/production/form_quality_v1`
-and its predictor could not be recovered; `/predict_form_quality` returns 503.
+verified against the exported feature tables. The unrecoverable
+`form_quality_v1` predictor and artifact were retired: the endpoint is removed
+because no active application workflow used it.
+
+## Push-up models
+
+- **REHAB24-6 26-joint Logistic Regression** (`artifacts/pushups/pushup_final_pipeline.joblib`):
+  the original authoritative model. Unchanged; it accepts only the 26-joint
+  Motive schema and rejects MediaPipe-33.
+- **MediaPipe common-13 Logistic Regression** (`artifacts/pushups/pushup_mp33_pipeline.joblib`):
+  a separate live-camera model trained from the same genuine Push-up labels,
+  using the 13 landmarks MediaPipe genuinely provides and the 111-feature
+  schema. Participant-grouped LOPO balanced accuracy is recorded in
+  `pushup_mp33_metadata.json` (about 76%). It is cross-domain (Motive training
+  coordinates vs MediaPipe inference), uncalibrated and **not physically
+  validated**; it does not replace the 26-joint model.
 
 ## Install
 

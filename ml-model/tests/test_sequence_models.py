@@ -18,6 +18,7 @@ from sifra_ml.features.sequence_features import (
     compute_pushup_sequence_features,
     compute_squat_sequence_features,
 )
+from sifra_ml.features.pushup_mp33 import compute_pushup_mp33_sequence_features
 
 import api.main as service  # noqa: E402
 
@@ -144,6 +145,9 @@ def test_model_status(client):
     body = r.json()
     assert body["squat"]["loaded"] and body["pushup"]["loaded"]
     assert body["squat"]["n_features"] == 429 and body["pushup"]["n_features"] == 215
+    assert body["pushup_mp33"]["loaded"]
+    assert body["pushup_mp33"]["n_features"] == 111
+    assert body["pushup_mp33"]["cross_domain"] is True
 
 
 def test_squat_endpoint_matches_offline_pipeline(client):
@@ -179,6 +183,38 @@ def test_pushup_endpoint_matches_offline_pipeline(client):
 
 def test_wrong_landmark_count_rejected(client):
     r = client.post("/predict_pushup_sequence", json={"frames": _fixture_frames("squat")})
+    assert r.status_code == 422
+
+
+def test_pushup_mp33_endpoint_matches_separate_artifact(client):
+    frames = _fixture_frames("squat")  # generic MediaPipe-33 frames
+    r = client.post("/predict_pushup_mp33_sequence", json={"frames": frames})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["exercise"] == "pushup"
+    assert body["input_schema"] == "mediapipe33_common13_xy_16frames"
+    assert body["source_training_schema"] == "rehab24_6_26joint_xy_16frames"
+    assert body["cross_domain"] is True
+    assert body["calibrated"] is False
+    assert body["n_features"] == 111
+
+    pipe = joblib.load(ARTIFACTS / "pushups" / "pushup_mp33_pipeline.joblib")
+    rows = []
+    for t, frame in enumerate(frames):
+        row = {"participant_id": "SYNTH", "recording_id": "SYNTH", "repetition_id": "r1",
+               "view": "front", "frame_in_sequence": t}
+        for j, landmark in enumerate(frame):
+            row[f"lm{j:02d}_x"], row[f"lm{j:02d}_y"] = landmark[0], landmark[1]
+        rows.append(row)
+    features = compute_pushup_mp33_sequence_features(pd.DataFrame(rows))[list(pipe.feature_names_in_)]
+    expected_label = int(pipe.predict(features)[0])
+    expected_prob = float(pipe.predict_proba(features)[0, list(pipe.classes_).index(1)])
+    assert body["label"] == expected_label
+    assert body["probability_correct"] == pytest.approx(expected_prob, abs=1e-6)
+
+
+def test_pushup_mp33_rejects_26_joint_input(client):
+    r = client.post("/predict_pushup_mp33_sequence", json={"frames": _fixture_frames("pushup")})
     assert r.status_code == 422
 
 
