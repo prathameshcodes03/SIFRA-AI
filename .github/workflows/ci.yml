@@ -83,13 +83,15 @@ jobs:
           python-version: "3.11"
           cache: "pip"
       - name: Install ML dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
         working-directory: ml-model
       - name: Install pytest
-        run: pip install pytest
+        run: pip install pytest httpx2
         working-directory: ml-model
       - name: Validate Python syntax
-        run: python -m py_compile api/main.py predict.py
+        run: python -m py_compile api/main.py src/sifra_ml/inference/form_predictor.py
         working-directory: ml-model
       - name: Run ML tests
         run: python -m pytest tests/ -q

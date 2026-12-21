@@ -5,10 +5,11 @@ MediaPipe Pose exposes 33 landmarks, and 13 of the required REHAB joints have
 no genuine MediaPipe equivalent. Adapting would therefore require fabricating
 joints, so :func:`adapt_mediapipe33_to_rehab26` refuses by design.
 
-The original ``pushup_compat`` source was deleted with ``ml-model/src`` and
-could not be recovered from Git, stashes or backups. The joint-label table
-below is a reconstruction of the compatibility contract (the counts asserted
-by the existing tests: 13 mapped, 13 unmappable, 104 impacted features, 111
+The REHAB joint names come from the dataset's published ``joints_names.txt``
+(Zenodo record 13305826). The original ``pushup_compat`` source was deleted
+with ``ml-model/src`` and could not be recovered from Git, stashes or backups;
+the conservative landmark selection below is a reconstruction of the stated
+compatibility contract (13 mapped, 13 unmappable, 104 impacted features, 111
 exact features). The refusal behaviour is the safety-critical part.
 """
 from __future__ import annotations
@@ -18,40 +19,42 @@ import numpy as np
 FEATURES_PER_LANDMARK = 8
 TOTAL_PUSHUP_FEATURES = 215
 
-# REHAB joint label -> MediaPipe Pose landmark index. These are the joints
-# MediaPipe can genuinely observe.
+# REHAB joint label -> MediaPipe Pose landmark index. Only joints with a
+# genuine, unambiguous MediaPipe equivalent are mapped; hands and toes are
+# deliberately excluded because MediaPipe's facial/hand/foot points do not
+# represent the Motive skeleton's joints.
 MAPPED_REHAB_JOINTS: dict[str, int] = {
     "Head": 0,
-    "Shoulder_L": 11,
-    "Shoulder_R": 12,
-    "Elbow_L": 13,
-    "Elbow_R": 14,
-    "Wrist_L": 15,
-    "Wrist_R": 16,
-    "Hip_L": 23,
-    "Hip_R": 24,
-    "Knee_L": 25,
-    "Knee_R": 26,
-    "Ankle_L": 27,
-    "Ankle_R": 28,
+    "LeftShoulder": 11,
+    "RightShoulder": 12,
+    "LeftArm": 13,
+    "RightArm": 14,
+    "LeftForeArm": 15,
+    "RightForeArm": 16,
+    "LeftUpLeg": 23,
+    "RightUpLeg": 24,
+    "LeftLeg": 25,
+    "RightLeg": 26,
+    "LeftFoot": 27,
+    "RightFoot": 28,
 }
 
 # REHAB24-6 joints with no reliable MediaPipe equivalent. Fabricating them
 # would silently corrupt the 26-joint model input.
 UNMAPPABLE_REHAB_JOINTS: list[str] = [
-    "Neck",
+    "Hips",
     "Spine",
-    "Pelvis",
-    "Chest",
-    "Hand_L",
-    "Hand_R",
-    "Foot_L",
-    "Foot_R",
-    "Heel_L",
-    "Heel_R",
-    "Toe_L",
-    "Toe_R",
-    "Sacrum",
+    "Spine1",
+    "Neck",
+    "Head_end",
+    "LeftHand",
+    "LeftHand_end",
+    "RightHand",
+    "RightHand_end",
+    "LeftToeBase",
+    "LeftToeBase_end",
+    "RightToeBase",
+    "RightToeBase_end",
 ]
 
 N_REHAB_JOINTS = len(MAPPED_REHAB_JOINTS) + len(UNMAPPABLE_REHAB_JOINTS)

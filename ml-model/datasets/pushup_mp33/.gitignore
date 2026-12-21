@@ -1,0 +1,14 @@
+# Private participant data - never commit.
+raw/
+landmarks/
+metadata/
+processed/
+splits/
+rejected/
+consent/consent_registry.csv
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.wav
+*.jsonl

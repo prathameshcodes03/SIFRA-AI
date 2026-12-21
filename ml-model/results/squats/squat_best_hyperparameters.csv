@@ -1,0 +1,7 @@
+Model,Best_Parameters
+Gradient Boosting,"{'model__subsample': 0.85, 'model__n_estimators': 150, 'model__min_samples_leaf': 4, 'model__max_depth': 3, 'model__learning_rate': 0.05}"
+XGBoost,"{'model__subsample': 1.0, 'model__reg_lambda': 3, 'model__n_estimators': 300, 'model__max_depth': 2, 'model__learning_rate': 0.02, 'model__colsample_bytree': 0.85}"
+SVM,"{'model__kernel': 'rbf', 'model__gamma': 'scale', 'model__C': 0.1}"
+Logistic Regression,"{'model__class_weight': 'balanced', 'model__C': 10}"
+KNN,"{'model__weights': 'distance', 'model__p': 1, 'model__n_neighbors': 5}"
+Random Forest,"{'model__n_estimators': 200, 'model__min_samples_split': 5, 'model__min_samples_leaf': 2, 'model__max_features': 0.7, 'model__max_depth': 15}"

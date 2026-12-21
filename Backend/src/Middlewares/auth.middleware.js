@@ -143,9 +143,24 @@ const validateLoginUser = (req, res, next) => {
 
 const { prisma } = require("../data/db");
 
+/**
+ * The auth token may arrive as the httpOnly cookie (browser) or as a Bearer
+ * header (server-to-server, e.g. the voice agent). Both are the same signed
+ * SIFRA JWT and are validated identically below.
+ */
+const extractAuthToken = (req) => {
+  if (req.cookies?.token) return req.cookies.token;
+  const header = req.headers?.authorization;
+  if (typeof header === "string" && header.startsWith("Bearer ")) {
+    const token = header.slice(7).trim();
+    return token || null;
+  }
+  return null;
+};
+
 const protectRoute = async (req, res, next) => {
   try {
-    const token = req.cookies.token;
+    const token = extractAuthToken(req);
 
     if (!token) {
       return res.status(401).json({
@@ -191,4 +206,5 @@ module.exports = {
   validateRegisterUser,
   validateLoginUser,
   protectRoute,
+  extractAuthToken,
 };

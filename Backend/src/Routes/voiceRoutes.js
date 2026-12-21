@@ -6,8 +6,13 @@ const {
   generateSpeech,
 } = require("../Services/elevenLabsService");
 
-const { voiceLimiter } = require("../Middlewares/rateLimiter");
+const { voiceLimiter, voiceTokenLimiter } = require("../Middlewares/rateLimiter");
+const { protectRoute } = require("../Middlewares/auth.middleware");
+const { createVoiceToken } = require("../Controllers/voice.controller");
 
+// POST /api/voice/token - authenticated, short-lived LiveKit participant token.
+// Never returns LiveKit API keys or secrets.
+router.post("/token", protectRoute, voiceTokenLimiter, createVoiceToken);
 
 // POST /api/voice/coaching — rate-limited to protect ElevenLabs credits.
 router.post("/coaching", voiceLimiter, async (req, res) => {

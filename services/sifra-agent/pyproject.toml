@@ -1,0 +1,25 @@
+[project]
+name = "sifra-agent"
+version = "0.3.0"
+description = "SIFRA AI Voice Coach - LiveKit voice agent (Vaaya STT/LLM/TTS)"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6,<3.0",
+    "livekit-agents==1.9.1",
+    "livekit-plugins-openai==1.9.1",
+    "livekit-plugins-elevenlabs==1.9.1",
+    "livekit-plugins-silero==1.9.1",
+    "mcp==2.4.0",
+    "aiohttp>=3.10,<4.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

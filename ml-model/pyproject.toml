@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "httpx2>=2.18,<3.0"]
 mediapipe = ["mediapipe", "av", "opencv-python", "pyarrow"]
 
 [tool.setuptools.packages.find]

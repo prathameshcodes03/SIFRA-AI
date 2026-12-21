@@ -8,6 +8,7 @@ const {
   completeWorkout,
   getWorkoutStats,
   getAllWorkouts,
+  getWorkoutById,
   updateWorkout,
   deleteWorkout,
 } = require("../Controllers/workout.controller");
@@ -29,6 +30,10 @@ router.post(
 router.post("/", protectRoute, workoutMutationLimiter, createWorkout);
 
 router.get("/", protectRoute, getAllWorkouts);
+
+// Single workout by id (owner-only). Declared after /stats so that static
+// paths keep priority.
+router.get("/:id", protectRoute, getWorkoutById);
 
 router.put("/:id", protectRoute, workoutMutationLimiter, updateWorkout);
 

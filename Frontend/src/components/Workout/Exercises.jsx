@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useWorkout } from "../../Context/WorkoutContext";
 import { Dumbbell, Plus, Trash2, Layers, CheckCircle, AlertCircle } from "lucide-react";
 
-const SUPPORTED_EXERCISES = ["squat", "pushup", "plank"];
+const SUPPORTED_EXERCISES = ["squat", "pushup"];
 
 const Exercises = () => {
   const { planWorkouts, addWorkout, deleteWorkout } = useWorkout();
@@ -56,7 +56,7 @@ const Exercises = () => {
     }
   };
 
-  const presets = ["Squat", "Pushup", "Plank"];
+  const presets = ["Squat", "Push-up"];
 
   return (
     <div className="sifra-card">
@@ -170,8 +170,8 @@ const Exercises = () => {
           <span className="flex items-center gap-1.5">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             <span>
-              "{invalidExercise}" is not supported. Choose Squat, Pushup, or
-              Plank.
+              "{invalidExercise}" is not supported. Choose Squat or
+              Push-up.
             </span>
           </span>
         </div>

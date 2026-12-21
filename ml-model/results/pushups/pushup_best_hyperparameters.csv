@@ -1,0 +1,5 @@
+Model,model__bootstrap,model__max_depth,model__max_features,model__min_samples_leaf,model__min_samples_split,model__n_estimators,model__C,model__class_weight,model__gamma,model__kernel,model__fit_intercept,model__solver,model__colsample_bytree,model__learning_rate,model__min_child_weight,model__reg_alpha,model__reg_lambda,model__subsample
+Random Forest,True,8.0,sqrt,1.0,11.0,575.0,,,,,,,,,,,,
+SVM,,,,,,,1.2229467525390603,balanced,auto,linear,,,,,,,,
+Logistic Regression,,,,,,,0.0745934328572655,balanced,,,True,liblinear,,,,,,
+XGBoost,,3.0,,,,515.0,,,,,,,0.8882469080441684,0.03544533279481786,6.0,0.09193557981340886,0.018488396886275404,0.7793790596214916

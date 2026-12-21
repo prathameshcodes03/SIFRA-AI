@@ -319,6 +319,27 @@ const completeWorkout = async (req, res) => {
   }
 };
 
+// Get a single workout of the logged-in user (used by the voice agent tools).
+const getWorkoutById = async (req, res) => {
+  try {
+    const workout = await prisma.workout.findUnique({
+      where: { id: req.params.id },
+    });
+
+    if (!workout) {
+      return res.status(404).json({ success: false, message: "Workout not found." });
+    }
+    if (workout.userId !== req.user.id) {
+      return res.status(403).json({ success: false, message: "Unauthorized." });
+    }
+
+    return res.status(200).json({ success: true, workout });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ success: false, message: "Internal Server Error." });
+  }
+};
+
 // Get Workout Stats (Accuracy, Streak, Goal)
 const getWorkoutStats = async (req, res) => {
   try {
@@ -519,6 +540,7 @@ module.exports = {
   createWorkout,
   completeWorkout,
   getWorkoutStats,
+  getWorkoutById,
   getAllWorkouts,
   updateWorkout,
   deleteWorkout,

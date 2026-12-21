@@ -88,12 +88,32 @@ const workoutMutationLimiter = rateLimit({
   },
 });
 
+// Voice token endpoint: each call mints a short-lived LiveKit token and an
+// agent token. Keyed by authenticated user so one account cannot mint tokens
+// in a burst, and sharing an IP does not penalise other users.
+const voiceTokenLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    return req.user && req.user.id ? `user:${req.user.id}` : req.ip;
+  },
+  handler: (req, res) => {
+    res.status(429).json({
+      success: false,
+      message: "Too many voice session requests. Please try again later.",
+    });
+  },
+});
+
 module.exports = {
   loginLimiter,
   sendOtpLimiter,
   verifyOtpLimiter,
   registerLimiter,
   voiceLimiter,
+  voiceTokenLimiter,
   mlPredictionLimiter,
   workoutMutationLimiter,
 };

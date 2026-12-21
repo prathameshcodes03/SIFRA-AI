@@ -40,11 +40,21 @@ import {
   createPoseVisibilityController,
 } from "../../exercises/poseVisibility";
 import { assessForm } from "../../exercises/formAssessmentByExercise";
+import { createSequenceAssessor } from "../../exercises/sequenceAssessment";
+import { getCameraPipeline } from "../../exercises/cameraPipelines";
 import { createFeedbackEngine } from "../../exercises/feedbackEngine";
 import { createCoachDiagnostics } from "../../utils/diagnostics";
 import { createLatestOnlyGuard } from "../../utils/latestOnly";
-import { createFormCueGate } from "../../exercises/formCueGate";
 import { createWorkoutSessionKey } from "../../voice/completionVoice";
+import { createVideoWindow } from "../../exercises/videoWindow";
+import { createFrameSampler } from "../../exercises/videoCapture";
+import { requestVideoAssessment } from "../../exercises/videoPrediction";
+import {
+  isVideoAssessable,
+  describeVideoAssessment,
+  describeVideoError,
+  VIDEO_ASSESSMENT_STATUS,
+} from "../../exercises/videoFeedback";
 
 /** ML classification cadence. Form is not a per-frame signal. */
 const PREDICT_INTERVAL_MS = 600;
@@ -54,16 +64,27 @@ const Camerafeed = ({
   workoutId = null,
   sets = 3,
   reps = 10,
+  paused = false,
+  pipeline = null,
   onFormFeedback,
   onWorkoutComplete,
   nextWorkout = null,
 }) => {
   const canonicalExercise = normalizeExerciseName(exercise);
+  // Exercise-specific camera/ML contract. The wrappers pass a frozen config;
+  // direct callers fall back to the registry.
+  const activePipeline = pipeline || getCameraPipeline(canonicalExercise);
   const [cameraOn, setCameraOn] = useState(true);
   const [completedInfo, setCompletedInfo] = useState(null);
   const [saving, setSaving] = useState(false);
   const [livePrediction, setLivePrediction] = useState(null);
   const [liveAccuracy, setLiveAccuracy] = useState(null);
+  // Video-model assessment (Squat/Push-up only). Additive to the angle-based
+  // live prediction above and never blocks the camera loop.
+  const [videoAssessment, setVideoAssessment] = useState(null);
+  const [videoStatus, setVideoStatus] = useState(VIDEO_ASSESSMENT_STATUS.IDLE);
+  // ML sequence-model assessment (Squat): ANALYZING/GOOD/FORM_ISSUE/UNCERTAIN/ERROR/UNAVAILABLE
+  const [sequenceAssessment, setSequenceAssessment] = useState({ status: "IDLE", rep: null, result: null, message: "" });
   const [cameraStatus, setCameraStatus] = useState(
     CAMERA_STATUS.REQUESTING_PERMISSION,
   );
@@ -91,9 +112,11 @@ const Camerafeed = ({
   const predictionGuardRef = useRef(null);
   // State-aware coaching for push-up and plank: speaks on label CHANGES, not
   // on the 600ms prediction cadence.
-  const formCueRef = useRef(null);
   const completionSentRef = useRef(false);
   const mountedRef = useRef(true);
+  // Read inside the camera loop without re-binding it on every render.
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const cameraSessionRef = useRef(0);
   const detectorReadyRef = useRef(false);
   const mediaReadyRef = useRef(false);
@@ -117,9 +140,15 @@ const Camerafeed = ({
   const repsRef = useRef(reps);
   repsRef.current = reps;
   const trackerRef = useRef(null);
+  const sequenceAssessorRef = useRef(null);
+  const repCounterRef = useRef(0);
   const phaseRef = useRef(PHASE.UP);
   const gateRef = useRef(null);
   const finishHandlerRef = useRef(null);
+  // Video-assessment state kept in refs so the camera loop never re-binds.
+  const videoWindowRef = useRef(null);
+  const frameSamplerRef = useRef(null);
+  const videoSubmitRef = useRef(null);
   // Reports "the ENTIRE workout is done" - never per set, never between
   // exercises. Ref-held so re-renders cannot replay the announcement.
   const completionHandlerRef = useRef(null);
@@ -163,12 +192,23 @@ const Camerafeed = ({
     poseVisibilityRef.current = createPoseVisibilityController();
     feedbackEngineRef.current = createFeedbackEngine();
     predictionGuardRef.current = createLatestOnlyGuard();
-    formCueRef.current = createFormCueGate();
     diagnosticsRef.current = createCoachDiagnostics();
     accuracyTrackerRef.current = createAccuracyTracker({ exercise });
   }
 
-  const videoConstraints = {
+  // Video-assessment capture window: fresh per exercise, disposed on unmount.
+  useEffect(() => {
+    videoWindowRef.current = createVideoWindow();
+    frameSamplerRef.current = createFrameSampler();
+    setVideoAssessment(null);
+    setVideoStatus(VIDEO_ASSESSMENT_STATUS.IDLE);
+    return () => {
+      frameSamplerRef.current?.dispose();
+      frameSamplerRef.current = null;
+    };
+  }, [exercise]);
+
+  const videoConstraints = activePipeline?.cameraConstraints || {
     facingMode: "user",
     width: 1280,
     height: 720,
@@ -232,8 +272,7 @@ const Camerafeed = ({
   }, [cameraAttempt, cameraOn]);
 
   // Rebuild trackers when the exercise or its targets change.
-  useEffect(() => {
-    trackerRef.current = createRepTracker({
+  useEffect(() => {    trackerRef.current = createRepTracker({
       exercise,
       requiredSets: sets,
       requiredReps: reps,
@@ -251,7 +290,30 @@ const Camerafeed = ({
     poseVisibilityRef.current?.reset();
     smoothedKneeAngleRef.current = null;
     squatRepRef.current?.reset();
-    formCueRef.current?.reset();
+    // Fresh ML sequence session per exercise: the Squat model consumes
+    // MediaPipe-33 windows; Push-up live inference is unavailable because the
+    // model requires the REHAB24-6 26-joint schema (see pushup_compat.py).
+    repCounterRef.current = 0;
+    if (activePipeline?.sequenceMlEnabled) {
+      sequenceAssessorRef.current = createSequenceAssessor({
+        exercise: canonicalExercise,
+        fetchImpl: fetch,
+        apiBase: api.defaults.baseURL || "",
+        onState: (state) => {
+          if (mountedRef.current) setSequenceAssessment(state);
+        },
+      });
+      sequenceAssessorRef.current.startSession();
+      setSequenceAssessment({ status: "IDLE", rep: null, result: null, message: "" });
+    } else {
+      sequenceAssessorRef.current = null;
+      setSequenceAssessment({
+        status: activePipeline?.mlUnavailableMessage ? "UNAVAILABLE" : "IDLE",
+        rep: null,
+        result: null,
+        message: activePipeline?.mlUnavailableMessage || "",
+      });
+    }
     predictionGuardRef.current?.invalidate();
     // A different exercise is a different attempt: it must be eligible to
     // announce its own completion later.
@@ -432,7 +494,29 @@ const Camerafeed = ({
         // prediction happens to land on. This is what makes the form score
         // mean "how many of my reps were good" instead of "how many sampled
         // frames did the model call correct".
-        // Form assessment now handled by feedbackEngine in detect()
+
+        // Run feedback engine on the completed rep's deepest frame to produce
+        // a single coaching verdict per repetition.
+        const assessment = assessForm({
+          exercise: canonicalExercise,
+          features: completedRep.features,
+          deepestKneeAngle: completedRep.deepestAngle,
+          phase: result.phase,
+        });
+
+        const feedback = feedbackEngineRef.current.update(assessment, {
+          exercise: canonicalExercise,
+        });
+
+        if (feedback.announce && feedbackHandlerRef.current) {
+          feedbackHandlerRef.current({
+            kind: "coaching",
+            prediction: feedback.label,
+            message: feedback.message,
+            isCorrect: feedback.severity === "correct",
+            accuracy: liveAccuracyRef.current,
+          });
+        }
       }
 
         // A squat is judged from the completed movement itself. Deliver that
@@ -451,6 +535,19 @@ const Camerafeed = ({
           : (result.setReps - lastSetRepsRef.current);
         lastSetRepsRef.current = result.setReps;
         setCompletedReps(result.setReps);
+
+        // ML sequence assessment for the completed Squat repetition: exactly
+        // one submission per rep, guarded against duplicates and stale replies.
+        if (canonicalExercise === "squat" && sequenceAssessorRef.current) {
+          const justCompleted = Math.max(completedReps, 1);
+          for (let i = 0; i < justCompleted; i += 1) {
+            repCounterRef.current += 1;
+            sequenceAssessorRef.current.completeRep(repCounterRef.current);
+          }
+        }
+        // A completed rep is the submission trigger for the video model:
+        // the capture window enforces min frames, cooldown and no overlap.
+        videoSubmitRef.current?.();
 
         // Push-up and plank repetitions are scored from the latest judgeable
         // model verdict, or fall back to rule-based form evaluation if the
@@ -585,6 +682,12 @@ const Camerafeed = ({
     };
 
     const detect = () => {
+      // Voice-coach pause: keep the camera preview alive but stop pose/rep/ML
+      // processing until the user resumes.
+      if (pausedRef.current) {
+        requestRef.current = requestAnimationFrame(detect);
+        return;
+      }
       const video = webcamRef.current?.video;
       const canvas = canvasRef.current;
 
@@ -644,6 +747,13 @@ const Camerafeed = ({
           const reliability = getPoseReliability(landmarks);
           const hasFeatures = Boolean(features);
 
+          // Feed the rolling 16-frame ML window with the real MediaPipe-33
+          // landmarks (x, y). Frames with non-finite values are dropped by the
+          // buffer itself, never zero-filled.
+          sequenceAssessorRef.current?.pushFrame(
+            landmarks.map((lm) => [lm.x, lm.y]),
+          );
+
           const visibility = poseVisibilityRef.current.update({
             reliability,
             hasPose: true,
@@ -681,33 +791,17 @@ const Camerafeed = ({
             //    warning cooldown so counters stay responsive.
             updateRepsFromFeatures(features, Date.now(), true);
 
-            // 2) Form assessment + coaching feedback: every frame on raw
-            //    features, independent of the ML prediction cadence.
-            const assessment = assessForm({
-              exercise: canonicalExercise,
-              features,
-              deepestKneeAngle: deepestKneeAngleRef.current,
-              phase: phaseRef.current,
-            });
-
-            const feedback = feedbackEngineRef.current.update(assessment, {
-              exercise: canonicalExercise,
-            });
-
-            if (feedback.announce && feedbackHandlerRef.current) {
-              feedbackHandlerRef.current({
-                kind: "coaching",
-                prediction: feedback.label,
-                message: feedback.message,
-                isCorrect: feedback.severity === "correct",
-                accuracy: liveAccuracyRef.current,
-              });
-            }
-
-            // 3) Form classification: throttled, and deliberately NOT awaited so
+            // 2) Form classification: throttled, and deliberately NOT awaited so
             //    a slow network call can never stall the camera loop.
             const now = performance.now();
+            // Video-model capture: one frame per sampling interval into a
+            // rolling window; submitted at rep boundaries (see below).
+            if (isVideoAssessable(canonicalExercise)) {
+              const dataUrl = frameSamplerRef.current?.sample(webcamRef.current?.video);
+              if (dataUrl) videoWindowRef.current?.maybeSample(dataUrl, now);
+            }
             if (
+              activePipeline?.legacyAngleMlEnabled &&
               now - lastPredictionTimeRef.current > PREDICT_INTERVAL_MS &&
               !predictionInFlightRef.current &&
               !completionSentRef.current
@@ -835,7 +929,6 @@ const Camerafeed = ({
     poseVisibilityRef.current?.reset();
     smoothedKneeAngleRef.current = null;
     squatRepRef.current?.reset();
-    formCueRef.current?.reset();
     predictionGuardRef.current?.invalidate();
     pendingRepRef.current = null;
     completionSentRef.current = false;
@@ -872,6 +965,46 @@ const Camerafeed = ({
     setCameraOn(false);
   };
 
+  /**
+   * Submit the current capture window for video assessment.
+   *
+   * Fire-and-forget: the camera loop, rep counting and coaching never await
+   * it. The capture window guarantees a single in-flight request, a cooldown
+   * and a minimum amount of temporal context.
+   */
+  const submitVideoAssessment = async () => {
+    const capture = videoWindowRef.current;
+    if (!capture || !isVideoAssessable(canonicalExercise)) return;
+
+    const now = performance.now();
+    if (!capture.isReady(now)) return;
+
+    const frames = capture.snapshot();
+    capture.markSubmitted(now);
+    setVideoStatus(VIDEO_ASSESSMENT_STATUS.ANALYZING);
+
+    try {
+      const payload = await requestVideoAssessment({
+        exercise: canonicalExercise,
+        frameDataUrls: frames,
+      });
+      if (!mountedRef.current) return;
+      setVideoAssessment(describeVideoAssessment(payload));
+      setVideoStatus(
+        payload.status === "uncertain"
+          ? VIDEO_ASSESSMENT_STATUS.UNCERTAIN
+          : VIDEO_ASSESSMENT_STATUS.ASSESSED,
+      );
+    } catch (error) {
+      if (!mountedRef.current) return;
+      setVideoAssessment(describeVideoError(error?.response?.status));
+      setVideoStatus(VIDEO_ASSESSMENT_STATUS.ERROR);
+    } finally {
+      capture.markSettled();
+    }
+  };
+  videoSubmitRef.current = submitVideoAssessment;
+
   const isFormCorrect =
     livePrediction != null &&
     livePrediction === CORRECT_LABEL_BY_EXERCISE[canonicalExercise];
@@ -898,6 +1031,14 @@ const Camerafeed = ({
             className="absolute top-0 left-0 h-full w-full pointer-events-none"
             aria-label="Camera feed showing real-time pose tracking"
           />
+
+          {paused && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/50 backdrop-blur-[1px]">
+              <span className="rounded-xl border border-amber-400/40 bg-amber-950/80 px-4 py-2 font-mono text-xs font-semibold text-amber-300 sm:text-sm">
+                PAUSED BY VOICE COACH
+              </span>
+            </div>
+          )}
 
           {/* Live Biomechanical Telemetry Overlay */}
           <div className="absolute top-4 left-4 z-10 flex flex-wrap items-center gap-2">
@@ -950,6 +1091,56 @@ const Camerafeed = ({
                 }`}
               >
                 {phase === PHASE.DOWN ? "DESCENDING" : "RISING"}
+              </span>
+            )}
+
+            {/* ML sequence assessment. Squat: binary model output. Push-up:
+                honest unavailable state because the 26-joint input cannot be
+                produced from MediaPipe-33. Rule-based coaching stays separate. */}
+            {sequenceAssessment.status !== "IDLE" && (
+              <span
+                title={sequenceAssessment.message || ""}
+                className={`rounded-xl border px-2 py-1 sm:px-3 py-1.5 font-mono text-xs font-medium shadow-md backdrop-blur-md ${
+                  sequenceAssessment.status === "GOOD"
+                    ? "border-emerald-500/40 bg-emerald-950/80 text-emerald-300"
+                    : sequenceAssessment.status === "FORM_ISSUE"
+                    ? "border-rose-500/40 bg-rose-950/80 text-rose-300"
+                    : sequenceAssessment.status === "UNCERTAIN"
+                    ? "border-amber-500/40 bg-amber-950/80 text-amber-300"
+                    : "border-slate-700/80 bg-slate-900/80 text-slate-300"
+                }`}
+                aria-live="polite"
+              >
+                {sequenceAssessment.status === "ANALYZING" && "ML: ANALYZING…"}
+                {sequenceAssessment.status === "GOOD" &&
+                  `ML: GOOD FORM${sequenceAssessment.result?.probabilityCorrect != null ? ` (p=${sequenceAssessment.result.probabilityCorrect.toFixed(2)})` : ""}`}
+                {sequenceAssessment.status === "FORM_ISSUE" &&
+                  `ML: FORM ISSUE${sequenceAssessment.result?.probabilityCorrect != null ? ` (p=${sequenceAssessment.result.probabilityCorrect.toFixed(2)})` : ""}`}
+                {sequenceAssessment.status === "UNCERTAIN" && "ML: UNCERTAIN"}
+                {sequenceAssessment.status === "ERROR" && "ML: ERROR"}
+                {sequenceAssessment.status === "UNAVAILABLE" &&
+                  (activePipeline?.mlUnavailableLabel || "ML: UNAVAILABLE")}
+              </span>
+            )}
+
+            {/* Video-model assessment (Squat/Push-up only) */}
+            {isVideoAssessable(canonicalExercise) && videoStatus !== VIDEO_ASSESSMENT_STATUS.IDLE && (
+              <span
+                className={`rounded-xl border px-2 py-1 sm:px-3 py-1.5 font-mono text-xs font-medium shadow-md backdrop-blur-md ${
+                  videoStatus === VIDEO_ASSESSMENT_STATUS.ANALYZING
+                    ? "border-amber-500/40 bg-amber-950/80 text-amber-300"
+                    : videoAssessment?.tone === "positive"
+                    ? "border-emerald-500/40 bg-emerald-950/80 text-emerald-300"
+                    : videoAssessment?.tone === "negative"
+                    ? "border-rose-500/40 bg-rose-950/80 text-rose-300"
+                    : "border-slate-700/80 bg-slate-900/80 text-slate-300"
+                }`}
+                aria-live="polite"
+                title={videoAssessment?.message || ""}
+              >
+                {videoStatus === VIDEO_ASSESSMENT_STATUS.ANALYZING
+                  ? "ANALYZING CLIP…"
+                  : (videoAssessment?.title || "ASSESSMENT").toUpperCase()}
               </span>
             )}
 

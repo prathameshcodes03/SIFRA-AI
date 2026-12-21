@@ -57,6 +57,34 @@ def test_legacy_predict_rejects_invalid_input(client):
     assert client.post("/predict", json=bad).status_code == 422
 
 
+@pytest.mark.parametrize(
+    "angles, expected",
+    [
+        ((30, 20, 40, 120, 0.55, 0.60), "knees_caving"),
+        ((90, 90, 100, 165, 0.95, 0.98), "correct"),
+        ((150, 160, 140, 175, 0.80, 0.90), "shallow"),
+    ],
+)
+def test_legacy_predictor_semantics_are_stable(client, angles, expected):
+    """Pins the recovered predictor's labels.
+
+    The same labels were produced under scikit-learn 1.6.1 and 1.7.2, so the
+    version warning on the legacy pickle does not change predictions.
+    """
+    knee, elbow, hip, body, symmetry, visibility = angles
+    response = client.post("/predict", json={
+        "exercise": "squat",
+        "knee_angle": knee,
+        "elbow_angle": elbow,
+        "hip_angle": hip,
+        "body_angle": body,
+        "symmetry_score": symmetry,
+        "landmark_visibility": visibility,
+    })
+    assert response.status_code == 200
+    assert response.json()["prediction"] == expected
+
+
 def test_form_quality_is_honestly_unavailable(client):
     # The original form_quality_predictor implementation and its
     # form_quality_v1 artifacts were not recoverable. The endpoint must say so

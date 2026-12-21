@@ -9,7 +9,19 @@ SIFRA AI is a full-stack fitness coaching application that analyzes exercise for
 
 The application includes user authentication with OTP email verification, JWT session management, workout tracking, timezone-aware streak calculation, dashboard analytics, profile image uploads, and AI voice coaching through an ElevenLabs backend proxy.
 
-Three services are deployed independently: a React/Vite frontend, a Node.js/Express backend, and a Python/FastAPI ML inference service.
+The application has distinct deployment targets rather than one monolith:
+
+| Target | Location | Notes |
+| --- | --- | --- |
+| React frontend | `Frontend/` | Vite build, static hosting (`render.yaml`). |
+| Express backend | `Backend/` | Auth, workouts, ML proxies, LiveKit voice tokens. |
+| Angle/sequence ML | `ml-model/api` | FastAPI; sequence endpoints require the `sifra_ml` package. |
+| Video inference | separate service | PyTorch Squat Motion-GRU / Push-up R3D-18; not present in this checkout. |
+| Voice agent worker | `services/sifra-agent/` | Long-running LiveKit worker with Vaaya STT/LLM/TTS and MCP tools. See its README. |
+
+The HTTP application and the LiveKit agent worker are separate runtimes: LiveKit
+Cloud provides rooms, but the Python worker must be running (locally or hosted)
+to join them.
 
 ## Problem Statement
 

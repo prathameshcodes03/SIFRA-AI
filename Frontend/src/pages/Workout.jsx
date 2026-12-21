@@ -1,13 +1,16 @@
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import Footer from "../components/Footer";
 import AppShell from "../components/Dashboard/AppShell";
-import Camerafeed from "../components/Workout/Camerafeed";
+import SquatCameraFeed from "../components/Workout/SquatCameraFeed";
+import PushupCameraFeed from "../components/Workout/PushupCameraFeed";
 import VoiceFeedback from "../components/Workout/VoiceFeedback";
+import VoiceCoachLive from "../components/Workout/VoiceCoachLive";
 import { useWorkout } from "../Context/WorkoutContext";
 import { findNextSessionExercise } from "../exercises/workoutPlan";
 import useVoiceCoach from "../hooks/useVoiceCoach";
 import { announceWorkoutCompletion } from "../voice/completionVoice";
+import { applyWorkoutControl } from "../voice/livekitVoice";
 import { Dumbbell, ArrowLeft, Layers, Sparkles } from "lucide-react";
 
 const Workout = () => {
@@ -15,7 +18,9 @@ const Workout = () => {
   const navigate = useNavigate();
   const { activeWorkout, workouts } = useWorkout();
 
-  const VALID_EXERCISES = ["squat", "pushup", "plank"];
+  // Live tracking is supported for squat and push-up. The exercise must be one
+  // of the active product exercises; no unsupported exercise is faked.
+  const VALID_EXERCISES = ["squat", "pushup"];
 
   const rawExercise = (searchParams.get("exercise") || activeWorkout?.exercise || "").toLowerCase();
   const exercise = VALID_EXERCISES.includes(rawExercise) ? rawExercise : "";
@@ -49,6 +54,22 @@ const Workout = () => {
     stop,
     setCurrentMessage,
   } = useVoiceCoach({ initialMessage: "" });
+
+  // Voice-coach commands arrive over the LiveKit data channel. They pause the
+  // camera/rep loop and can end the session, but never restart it silently.
+  const [voiceControl, setVoiceControl] = useState({ paused: false, ended: false });
+
+  const handleVoiceControl = useCallback((control) => {
+    setVoiceControl((previous) => applyWorkoutControl(previous, control));
+  }, []);
+
+  const handleVoiceActive = useCallback(
+    (active) => {
+      // The LiveKit coach and the older cue voice must not talk over each other.
+      if (active) stop();
+    },
+    [stop]
+  );
 
   useEffect(() => {
     // The coach must wait for a real, completed movement. Generic starting
@@ -100,7 +121,7 @@ const Workout = () => {
             <h2 className="text-lg font-bold text-rose-700">Invalid workout configuration</h2>
             <p className="mt-2 text-sm text-rose-600">
               The exercise, sets, or reps provided are not supported. Please choose a valid
-              exercise (Squat, Pushup, or Plank) and positive set/rep counts.
+              exercise (Squat or Push-up) and positive set/rep counts.
             </p>
             <button
               onClick={() => navigate("/WorkoutPlan")}
@@ -129,7 +150,7 @@ const Workout = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold capitalize text-slate-900 sm:text-lg">
-                  {exercise}
+                  {exercise === "pushup" ? "Push-up" : exercise}
                 </h2>
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 border border-emerald-200">
                   Live Session Active
@@ -152,16 +173,60 @@ const Workout = () => {
           </div>
         </div>
 
-        {/* Live Camera Viewport */}
-        <Camerafeed
-          exercise={exercise}
-          workoutId={workoutId}
-          sets={sets}
-          reps={reps}
-          onFormFeedback={handleFormFeedback}
-          onWorkoutComplete={handleWorkoutComplete}
-          nextWorkout={nextWorkout}
-        />
+        {/* Voice-coach control banner */}
+        {(voiceControl.paused || voiceControl.ended) && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+          >
+            <span>
+              {voiceControl.ended
+                ? "The voice coach ended this session."
+                : "Workout paused by the voice coach."}
+            </span>
+            {voiceControl.ended ? (
+              <button
+                onClick={() => navigate("/WorkoutPlan")}
+                className="cursor-pointer rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+              >
+                Back to Plan
+              </button>
+            ) : (
+              <button
+                onClick={() => setVoiceControl((previous) => ({ ...previous, paused: false }))}
+                className="cursor-pointer rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+              >
+                Resume Workout
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Exercise-specific Live Camera Viewport. Only one is mounted, so a
+            single webcam stream exists at a time. */}
+        {exercise === "pushup" ? (
+          <PushupCameraFeed
+            exercise={exercise}
+            workoutId={workoutId}
+            sets={sets}
+            reps={reps}
+            paused={voiceControl.paused || voiceControl.ended}
+            onFormFeedback={handleFormFeedback}
+            onWorkoutComplete={handleWorkoutComplete}
+            nextWorkout={nextWorkout}
+          />
+        ) : (
+          <SquatCameraFeed
+            exercise={exercise}
+            workoutId={workoutId}
+            sets={sets}
+            reps={reps}
+            paused={voiceControl.paused || voiceControl.ended}
+            onFormFeedback={handleFormFeedback}
+            onWorkoutComplete={handleWorkoutComplete}
+            nextWorkout={nextWorkout}
+          />
+        )}
 
         {/* Real-Time Voice Coach HUD Card */}
         <VoiceFeedback
@@ -171,6 +236,13 @@ const Workout = () => {
           isMuted={isMuted}
           onToggleMute={handleToggleMute}
           onReplay={handleReplay}
+        />
+
+        {/* Live conversational coach (LiveKit + Vaaya) */}
+        <VoiceCoachLive
+          workoutId={workoutId}
+          onControl={handleVoiceControl}
+          onActiveChange={handleVoiceActive}
         />
       </div>
     </AppShell>

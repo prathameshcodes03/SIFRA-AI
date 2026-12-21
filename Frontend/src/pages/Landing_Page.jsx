@@ -154,7 +154,7 @@ const CAPABILITY_CARDS = [
     number: "02",
     title: "Reliable rep tracking",
     description:
-      "Phase-aware motion checks help count full squats and push-ups, while planks are timed holds.",
+      "Phase-aware motion checks help count full squats and push-ups.",
     icon: Cpu,
   },
   {
