@@ -2,7 +2,7 @@
 
 **An AI-powered fitness coaching platform combining real-time computer vision, machine learning, and conversational voice AI to help users exercise with better form.**
 
-SIFRA AI transforms a regular webcam into an intelligent workout companion. It analyzes exercise movements, evaluates form, tracks repetitions and workout progress, and provides conversational coaching through a real-time AI voice agent.
+SIFRA AI transforms a regular webcam into an intelligent workout companion. It analyzes exercise movements, evaluates form, tracks repetitions and workout progress, and provides personalized conversational coaching through a real-time AI voice agent.
 
 ---
 
@@ -21,7 +21,10 @@ The platform currently focuses on exercises such as squats, push-ups, and planks
 - **ML-Based Form Classification:** Uses trained machine-learning models to assess exercise technique.
 - **Repetition Tracking:** Tracks exercise progress through movement analysis.
 - **AI Voice Coach:** Provides conversational workout assistance using LiveKit.
-- **Personalized Workout Guidance:** Retrieves authenticated workout plans through MCP tools.
+- **Automatic Voice Startup:** Connects the voice coach automatically when enabled and microphone permissions are available.
+- **Personalized Greetings:** Addresses authenticated users by their verified first name.
+- **Workout Context Retrieval:** Retrieves actual workout plans and progress through authenticated MCP tools.
+- **Conversational Coaching:** Supports natural multi-turn conversations and context-aware motivation.
 - **Workout Tracking:** Stores workout progress and supports historical tracking.
 - **Dashboard Analytics:** Displays workout statistics and timezone-aware activity streaks.
 - **Authentication:** Supports OTP email verification and JWT-based sessions.
@@ -41,9 +44,9 @@ SIFRA AI uses a multi-service architecture, separating frontend interaction, bac
 | ML Services | Python, FastAPI | Exercise form inference |
 | Video Inference | PyTorch | Dedicated video-based inference pipeline |
 | Voice Infrastructure | LiveKit | Real-time voice sessions |
-| Speech-to-Text | Vaaya | Converts user speech into text |
+| Speech-to-Text | Vaaya | Speech recognition |
 | LLM | Vaaya | Conversational reasoning and coaching |
-| Text-to-Speech | ElevenLabs | Generates spoken responses |
+| Text-to-Speech | ElevenLabs | Spoken responses |
 | Agent Integration | MCP | Controlled access to workout-related backend tools |
 
 ### Architecture Overview
@@ -52,7 +55,7 @@ SIFRA AI uses a multi-service architecture, separating frontend interaction, bac
                     USER
                      |
                      v
-             React Frontend
+              React Frontend
                      |
           +----------+----------+
           |                     |
@@ -139,14 +142,39 @@ Unlike a simple text-to-speech notification system, the voice coach supports mul
 
 ### Capabilities
 
-- Contextual greetings based on the user's actual workout plan.
-- Conversational workout guidance.
+- Automatic voice initialization when the workout camera starts and the user has enabled the feature.
+- Personalized greetings using the authenticated user's first name.
+- Workout-plan retrieval before personalized coaching.
+- Context-aware exercise guidance.
 - Natural multi-turn conversations.
-- Context-aware exercise motivation.
 - Workout-status verification.
 - Honest reporting of partial and completed workouts.
 - Current date and time through a trusted runtime tool.
 - Voice session usage diagnostics.
+
+### Automatic Startup and Permissions
+
+The voice coach supports a persistent automatic-start preference.
+
+- When microphone permission is already granted, SIFRA can connect automatically.
+- When permission has not been granted, the interface explains the requirement and asks the user to explicitly allow microphone access.
+- When permission is denied, camera-based exercise assessment continues independently.
+- Users can disable automatic startup and manually control voice sessions.
+- If browser audio autoplay is blocked, an explicit audio-enable control is displayed.
+
+Microphone access is never obtained by bypassing browser permissions or silently overriding user consent.
+
+### Personalized Greeting
+
+At the beginning of a new voice session, SIFRA retrieves available authenticated user context through the existing backend and MCP integration.
+
+For example:
+
+"Hey Prathamesh! I'm SIFRA, your AI fitness coach. How are you doing today? I checked your plan — we've got squats lined up. Ready to get started?"
+
+The actual greeting depends on the retrieved user name and workout information.
+
+SIFRA handles missing workout plans and retrieval failures honestly rather than inventing information.
 
 ### Context-Aware Coaching
 
@@ -163,11 +191,12 @@ The agent's workout MCP permissions are read-only. It can retrieve workout infor
 
 ### Privacy and Session Handling
 
-- Microphone permission is requested only after the user explicitly starts voice interaction.
+- Microphone access follows browser permission and explicit user-consent requirements.
 - Camera-based exercise assessment remains independent of voice availability.
-- Duplicate voice sessions are guarded against.
+- Duplicate voice sessions are prevented through connection guards.
 - Microphone tracks are stopped during session teardown.
 - Transcript events are deduplicated using LiveKit segment identifiers.
+- Reconnection does not trigger duplicate opening greetings.
 - Usage diagnostics aggregate available provider metrics without storing complete conversation transcripts.
 
 ---
@@ -184,11 +213,13 @@ The Express backend acts as the central application API and coordinates communic
 - Workout plan and workout-history APIs.
 - ML service integration.
 - LiveKit voice-token generation.
+- Authenticated user-context propagation to the voice agent.
 - Controlled agent access through authenticated MCP integration.
 
 ### Security Considerations
 
 - Agent access is restricted to read-only workout operations.
+- Only the necessary user identity information is passed to the voice agent.
 - Sensitive provider credentials are kept server-side.
 - Voice-agent access uses authenticated backend integration.
 - ML service communication uses configured service authentication.
@@ -198,20 +229,31 @@ The Express backend acts as the central application API and coordinates communic
 
 ## Testing and Quality Assurance
 
-SIFRA uses automated tests across its frontend and voice-agent components.
+SIFRA uses automated tests across its frontend, backend and voice-agent components.
 
 ### Latest Reported Test Results
 
 | Component | Result |
 |---|---:|
-| Voice Agent | 89 passed |
-| Frontend | 392 passed |
+| Frontend | 396 passed |
+| Voice Agent | 90 passed |
+| Backend | 146 passed, 1 skipped |
 | Frontend Production Build | Successful |
 | Frontend Lint | Successful |
 
-Backend and ML services were not modified during the latest voice-only integration and therefore were not rerun as part of that change.
+Automated coverage includes:
 
-**Testing Note:** These are automated test results. Physical microphone testing, live provider-backed conversations, and final end-to-end production validation remain outstanding.
+- Automatic voice-start decisions.
+- Microphone permission states.
+- User opt-out handling.
+- Duplicate-session prevention.
+- Authenticated user-name handling.
+- Personalized greeting context.
+- Missing-name handling.
+- Workout-plan retrieval rules.
+- Read-only agent permissions.
+
+**Testing Note:** These are automated test results. Physical microphone testing, browser audio playback, live provider-backed conversations, and final end-to-end production validation remain outstanding.
 
 ---
 
@@ -260,14 +302,13 @@ Individual service directories contain their own dependencies, configuration and
 | Pose Estimation | Implemented |
 | Exercise ML Pipelines | Implemented |
 | Live Voice Coach | Implemented |
+| Automatic Voice Startup | Implemented |
+| Personalized Greetings | Implemented |
 | MCP Integration | Implemented |
 | Usage Diagnostics | Implemented |
-| Automated Voice Tests | Passing |
-| Frontend Tests | Passing |
-| Physical Voice Testing | Pending |
-| Latest Voice Changes Deployment | Pending |
+| Automated Tests | Passing |
 
-The latest voice-agent integration and frontend cleanup have passed their reported automated tests. However, the updated changes still require deployment and physical/provider-backed validation.
+The latest voice-agent integration, automatic startup implementation and frontend changes have passed their reported automated tests. Deployment and physical/provider-backed validation are still required.
 
 ---
 
