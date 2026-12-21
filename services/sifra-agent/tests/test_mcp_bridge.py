@@ -130,11 +130,13 @@ def test_backend_client_rejects_arbitrary_urls_and_missing_token():
 
 def test_dispatch_metadata_parsing_never_raises():
     grant = parse_dispatch_metadata(
-        '{"user_id":"u1","agent_token":"tok","workout_id":"w-1"}'
+        '{"user_id":"u1","agent_token":"tok","workout_id":"w-1","first_name":"Prathamesh"}'
     )
-    assert grant == VoiceSessionGrant(user_id="u1", agent_token="tok", workout_id="w-1")
+    assert grant == VoiceSessionGrant(user_id="u1", agent_token="tok", workout_id="w-1",
+                                      first_name="Prathamesh")
     assert grant.public_summary()["agent_token_present"] is True
     assert "agent_token" not in grant.public_summary()
+    assert "Prathamesh" not in str(grant.public_summary())  # names stay out of logs
 
     assert parse_dispatch_metadata(None) is None
     assert parse_dispatch_metadata("not-json") is None

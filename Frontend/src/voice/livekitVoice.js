@@ -36,6 +36,24 @@ export function canStartVoiceSession({ status, hasRoom = false, starting = false
   return !ACTIVE_VOICE_STATUSES.has(status);
 }
 
+/**
+ * What automatic startup should do, given the saved preference and the
+ * browser's microphone permission. It never connects when permission is
+ * merely "prompt" - the user gets an explanation and an explicit button.
+ */
+export function autoStartDecision({
+  enabled,
+  permission,
+  hasRoom = false,
+  status = VOICE_STATUS.IDLE,
+} = {}) {
+  if (!enabled || hasRoom || !canStartVoiceSession({ status })) return "idle";
+  if (permission === "granted") return "start";
+  if (permission === "denied") return "blocked";
+  if (permission === "prompt") return "explain";
+  return "manual";
+}
+
 /** Parse an agent data-channel control message. Returns null for anything else. */
 export function parseWorkoutControl(payload) {
   try {

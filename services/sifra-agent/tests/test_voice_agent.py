@@ -142,6 +142,28 @@ def test_greeting_is_workout_aware_only_when_tools_exist():
     assert "workout plan" not in plain["text"].lower()
 
 
+def test_greeting_uses_verified_name_and_active_workout_context():
+    from app.voice.agent import greeting_action, safe_first_name
+
+    action = greeting_action(True, "Prathamesh")
+    assert "Prathamesh" in action["instructions"]
+    assert "get_current_exercise" in action["instructions"]
+    assert "get_workout_status" in action["instructions"]
+    assert "what do you want to do today" in action["instructions"]  # explicitly forbidden
+    assert "Do not repeat this greeting" in action["instructions"]
+    assert "no plan yet" in action["instructions"]
+    assert "could not load the plan" in action["instructions"]
+    assert "already in progress" in action["instructions"]
+
+    unnamed = greeting_action(True, None)
+    assert "Do not invent a user name" in unnamed["instructions"]
+
+    assert safe_first_name("Prathamesh") == "Prathamesh"
+    assert safe_first_name("bad\nname") is None
+    assert safe_first_name("A" * 41) is None
+    assert greeting_action(False, "Prathamesh")["text"].startswith("Hey Prathamesh")
+
+
 def test_current_time_uses_runtime_clock_and_timezone():
     from datetime import datetime, timezone
     from app.voice.agent import current_time_payload

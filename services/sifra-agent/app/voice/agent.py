@@ -5,6 +5,7 @@ only writes the conversational wording when no guardrail fires.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -22,28 +23,55 @@ logger = get_logger(__name__)
 ControlSender = Callable[[dict], Awaitable[None]]
 
 GENERAL_GREETING = (
-    "Hi, I'm SIFRA, your fitness coach. I can help with exercise form and general fitness "
+    "Hi, I'm SIFRA, your AI fitness coach. I can help with exercise form and general fitness "
     "questions. What would you like to work on today?"
 )
 WORKOUT_GREETING_INSTRUCTIONS = (
-    "Greet the user briefly, then call get_workout_plan to read their real workout plan. "
-    "If a plan exists, name the first scheduled exercise with its sets and reps and ask if "
-    "they are ready to begin. If there is no active plan, say you do not see one and offer "
-    "to help design one, but explain it must be saved in the Workout Plan screen because "
-    "you cannot create or modify workouts. If the tool fails, say honestly that you could "
-    "not load the plan and offer to retry. Never invent a plan, exercise or numbers."
+    "Start this new session with exactly one greeting. Introduce yourself as SIFRA, the user's "
+    "AI fitness coach, and ask how they are doing. Then call get_workout_plan. If it returns a "
+    "plan, mention the first planned exercise with its real sets and reps and offer to begin. "
+    "If there is no plan, say there is no plan yet, ask about their goals, and explain that "
+    "you cannot create or modify workouts - any plan you discuss must be saved by them in the "
+    "Workout Plan screen. If the tool fails, "
+    "say you could not load the plan and offer to retry. Also call get_current_exercise; if it "
+    "reports a linked workout, call get_workout_status for it. If that workout is already in "
+    "progress, greet them as returning and offer to continue instead of asking what they want "
+    "to do. Never ask 'what do you want to do today' when the plan or active workout already "
+    "answers it. Never invent a plan, exercise or numbers. Do not repeat this greeting later."
 )
 EMPTY_RESPONSE_FALLBACK = "I'm sorry, I didn't catch that. Could you say it again?"
 
+_NAME_PATTERN = re.compile(r"^[^\W\d_][\w.'-]{0,39}$", re.UNICODE)
 
-def greeting_action(workout_tools_available: bool) -> dict:
+
+def safe_first_name(value: str | None) -> str | None:
+    """Only a short, single-token name reaches the prompt."""
+    text = str(value or "").strip()
+    return text if text and _NAME_PATTERN.match(text) else None
+
+
+def greeting_action(workout_tools_available: bool, first_name: str | None = None) -> dict:
     """What the agent should do when a session starts.
 
     With MCP workout tools it asks the model for a grounded greeting; without
     them it speaks a fixed, honest line that makes no plan claims.
     """
+    name = safe_first_name(first_name)
     if workout_tools_available:
-        return {"mode": "generate", "instructions": WORKOUT_GREETING_INSTRUCTIONS}
+        name_clause = (
+            f" The authenticated user's first name is {name}; use it once in the greeting."
+            if name else " Do not invent a user name; greet without one."
+        )
+        return {"mode": "generate",
+                "instructions": WORKOUT_GREETING_INSTRUCTIONS + name_clause}
+    if name:
+        return {
+            "mode": "say",
+            "text": (
+                f"Hey {name}! I'm SIFRA, your AI fitness coach. I can help with exercise form "
+                "and general fitness questions. What would you like to work on today?"
+            ),
+        }
     return {"mode": "say", "text": GENERAL_GREETING}
 
 
@@ -109,11 +137,17 @@ def make_text_input_handler(bridge: VoiceCoachBridge):
 
 class SifraCoachAgent(Agent):
     def __init__(self, bridge: VoiceCoachBridge, control_sender: ControlSender | None = None,
-                 workout_tools_available: bool = False):
-        super().__init__(instructions=bridge.instructions())
+                 workout_tools_available: bool = False,
+                 user_first_name: str | None = None):
+        self.user_first_name = safe_first_name(user_first_name)
+        instructions = bridge.instructions()
+        if self.user_first_name:
+            instructions += f" The authenticated user's first name is {self.user_first_name}."
+        super().__init__(instructions=instructions)
         self.bridge = bridge
         self.control_sender = control_sender
         self.workout_tools_available = workout_tools_available
+        self._greeted = False
 
     async def _notify_control(self, action: str, reason: str = "") -> bool:
         """Tell the workout screen to pause/resume/end. Never raises."""
@@ -130,7 +164,12 @@ class SifraCoachAgent(Agent):
             return False
 
     async def on_enter(self) -> None:
-        action = greeting_action(self.workout_tools_available)
+        # Exactly one greeting per new session. Reconnects and re-renders do
+        # not call this again, and the guard makes a double call harmless.
+        if self._greeted:
+            return
+        self._greeted = True
+        action = greeting_action(self.workout_tools_available, self.user_first_name)
         if action["mode"] == "generate":
             self.session.generate_reply(instructions=action["instructions"])
         else:

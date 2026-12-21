@@ -130,6 +130,8 @@ test("voice token carries scoped agent access and never leaks secrets", async ()
   const metadata = JSON.parse(dispatch.metadata);
   assert.equal(metadata.user_id, user.id);
   assert.equal(metadata.workout_id, ownedWorkout.id);
+  assert.equal(metadata.first_name, "Voice");
+  assert.equal(metadata.email, undefined);
 
   const agentPayload = jwt.decode(metadata.agent_token);
   assert.equal(agentPayload.id, user.id);

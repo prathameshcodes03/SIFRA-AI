@@ -6,6 +6,7 @@ import {
   VOICE_STATUS,
   appendTranscriptEntry,
   applyWorkoutControl,
+  autoStartDecision,
   canStartVoiceSession,
   describeVoiceError,
   normalizeAgentState,
@@ -108,6 +109,18 @@ test("voice start is guarded against duplicate sessions", () => {
   }
   assert.equal(canStartVoiceSession({ status: VOICE_STATUS.IDLE, hasRoom: true }), false);
   assert.equal(canStartVoiceSession({ status: VOICE_STATUS.IDLE, starting: true }), false);
+});
+
+test("auto-start never bypasses permission", () => {
+  assert.equal(autoStartDecision({ enabled: true, permission: "granted" }), "start");
+  assert.equal(autoStartDecision({ enabled: true, permission: "prompt" }), "explain");
+  assert.equal(autoStartDecision({ enabled: true, permission: "denied" }), "blocked");
+  assert.equal(autoStartDecision({ enabled: true, permission: "unknown" }), "manual");
+  assert.equal(autoStartDecision({ enabled: false, permission: "granted" }), "idle");
+  assert.equal(autoStartDecision({ enabled: true, permission: "granted", hasRoom: true }), "idle");
+  assert.equal(autoStartDecision({
+    enabled: true, permission: "granted", status: VOICE_STATUS.CONNECTED,
+  }), "idle");
 });
 
 test("voice errors become actionable messages", () => {

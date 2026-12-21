@@ -34,6 +34,10 @@ They are read-only, argument-validated and never touch the database directly.
 ## Voice experience
 - One Live Voice Coach card owns the voice UI (status, mic mute, transcript,
   pause/resume/end, disconnect); the old duplicate cue-voice card was removed.
+- Auto-start: saved locally, defaults on, and connects automatically only when
+  the browser has already granted microphone permission. First-time permission
+  shows an explanation with an explicit button; denial leaves the camera
+  workout fully usable. Manual Start, mute and disconnect remain available.
 - Greeting: with an MCP grant the agent calls `get_workout_plan` and mentions
   the real first exercise, sets and reps. Without a grant it uses an honest
   general greeting. A failed lookup is reported, never invented.

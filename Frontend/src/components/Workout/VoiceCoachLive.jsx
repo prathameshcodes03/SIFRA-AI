@@ -16,11 +16,17 @@ import {
   AGENT_STATE,
   VOICE_STATUS,
   appendTranscriptEntry,
+  autoStartDecision,
   canStartVoiceSession,
   describeVoiceError,
   normalizeAgentState,
   parseWorkoutControl,
 } from "../../voice/livekitVoice";
+import {
+  queryMicrophonePermission,
+  readAutoStart,
+  writeAutoStart,
+} from "../../voice/voicePreferences";
 
 const STATUS_LABEL = {
   [VOICE_STATUS.IDLE]: "Not connected",
@@ -47,9 +53,13 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
   const [muted, setMuted] = useState(false);
   const [agentState, setAgentState] = useState(null);
   const [transcript, setTranscript] = useState([]);
+  const [autoStartEnabled, setAutoStartEnabled] = useState(() => readAutoStart());
+  const [permissionExplanation, setPermissionExplanation] = useState(false);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
 
   const roomRef = useRef(null);
   const startingRef = useRef(false);
+  const startVoiceRef = useRef(null);
   const audioContainerRef = useRef(null);
   const onControlRef = useRef(onControl);
   onControlRef.current = onControl;
@@ -68,6 +78,7 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
     if (audioContainerRef.current) audioContainerRef.current.innerHTML = "";
     setMuted(false);
     setAgentState(null);
+    setPlaybackBlocked(false);
   }, []);
 
   useEffect(() => {
@@ -136,6 +147,9 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
         })
         .on(RoomEvent.Reconnecting, () => setStatus(VOICE_STATUS.RECONNECTING))
         .on(RoomEvent.Reconnected, () => setStatus(VOICE_STATUS.CONNECTED))
+        .on(RoomEvent.AudioPlaybackStatusChanged, () => {
+          setPlaybackBlocked(!room.canPlaybackAudio);
+        })
         .on(RoomEvent.Disconnected, () => {
           setStatus(VOICE_STATUS.DISCONNECTED);
           setAgentState(null);
@@ -163,6 +177,7 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
       await room.localParticipant.setMicrophoneEnabled(true);
 
       setMuted(false);
+      setPlaybackBlocked(!room.canPlaybackAudio);
       setStatus(VOICE_STATUS.CONNECTED);
     } catch (connectError) {
       setError(describeVoiceError(connectError));
@@ -170,6 +185,57 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
       await teardown();
     } finally {
       startingRef.current = false;
+    }
+  };
+
+  startVoiceRef.current = startVoice;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!autoStartEnabled) {
+        setPermissionExplanation(false);
+        return;
+      }
+      const permission = await queryMicrophonePermission();
+      if (cancelled) return;
+      const decision = autoStartDecision({
+        enabled: autoStartEnabled,
+        permission,
+        hasRoom: Boolean(roomRef.current),
+        status,
+      });
+      if (decision === "start") startVoiceRef.current?.();
+      else if (decision === "explain") setPermissionExplanation(true);
+      else if (decision === "blocked") {
+        setError(
+          "Microphone access is blocked. Enable it in your browser settings to use the voice coach; your camera workout still works."
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Re-run only when the saved preference changes. Status changes must not
+    // reconnect a session the user ended.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStartEnabled]);
+
+  const toggleAutoStart = () => {
+    const next = !autoStartEnabled;
+    setAutoStartEnabled(next);
+    writeAutoStart(next);
+    if (!next) setPermissionExplanation(false);
+  };
+
+  const enableAudio = async () => {
+    const room = roomRef.current;
+    if (!room) return;
+    try {
+      await room.startAudio();
+      setPlaybackBlocked(!room.canPlaybackAudio);
+    } catch {
+      setPlaybackBlocked(true);
     }
   };
 
@@ -234,6 +300,39 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
         </div>
       )}
 
+      {permissionExplanation && !live && (
+        <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-800">
+          <p className="text-sm font-semibold">SIFRA can talk with you during this workout.</p>
+          <p className="mt-1">
+            The microphone is used only for this voice session. Your camera workout keeps
+            working if you decline.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPermissionExplanation(false);
+                void startVoice();
+              }}
+              className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white transition hover:bg-indigo-700"
+            >
+              Allow microphone &amp; start
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPermissionExplanation(false);
+                setAutoStartEnabled(false);
+                writeAutoStart(false);
+              }}
+              className="cursor-pointer rounded-lg border border-indigo-200 bg-white px-3 py-1.5 font-semibold text-indigo-700 transition hover:bg-indigo-100"
+            >
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!live ? (
           <button
@@ -285,6 +384,17 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
               <PhoneOff className="h-3.5 w-3.5" />
               End Voice
             </button>
+
+            {playbackBlocked && (
+              <button
+                type="button"
+                onClick={enableAudio}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                Tap to enable audio
+              </button>
+            )}
           </>
         )}
       </div>
@@ -294,6 +404,16 @@ const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
           Microphone access is requested only after you press Start Voice Coach.
         </p>
       )}
+
+      <label className="mt-3 flex items-center gap-2 text-xs font-medium text-slate-600">
+        <input
+          type="checkbox"
+          checked={autoStartEnabled}
+          onChange={toggleAutoStart}
+          className="h-4 w-4 accent-indigo-600"
+        />
+        Auto-start voice when I open a workout
+      </label>
 
       {transcript.length > 0 && (
         <div className="mt-4 max-h-56 space-y-2 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/60 p-3">

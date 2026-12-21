@@ -7,9 +7,12 @@ JWT inside is short-lived and scoped to one user.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from app.mcp.backend_client import validate_workout_id
+
+_FIRST_NAME = re.compile(r"^[\w.'-]{1,40}$", re.UNICODE)
 
 
 @dataclass(frozen=True)
@@ -17,6 +20,7 @@ class VoiceSessionGrant:
     user_id: str
     agent_token: str
     workout_id: str | None = None
+    first_name: str | None = None
 
     def public_summary(self) -> dict:
         """Safe for logs: never the token."""
@@ -47,4 +51,13 @@ def parse_dispatch_metadata(raw: str | None) -> VoiceSessionGrant | None:
         except Exception:  # noqa: BLE001 - untrusted metadata must never crash a job
             workout_id = None
 
-    return VoiceSessionGrant(user_id=user_id, agent_token=agent_token, workout_id=workout_id)
+    first_name = str(data.get("first_name") or "").strip()
+    if first_name and not _FIRST_NAME.match(first_name):
+        first_name = ""
+
+    return VoiceSessionGrant(
+        user_id=user_id,
+        agent_token=agent_token,
+        workout_id=workout_id,
+        first_name=first_name or None,
+    )

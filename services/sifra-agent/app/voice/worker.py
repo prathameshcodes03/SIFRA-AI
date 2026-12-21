@@ -131,7 +131,8 @@ async def sifra_session(ctx: JobContext) -> None:
         )
 
     agent = SifraCoachAgent(bridge, control_sender=send_control,
-                            workout_tools_available=bool(grant))
+                            workout_tools_available=bool(grant),
+                            user_first_name=grant.first_name if grant else None)
 
     session = AgentSession(
         stt=providers.stt,

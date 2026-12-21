@@ -14,6 +14,7 @@ const {
   PARTICIPANT_TOKEN_TTL_SECONDS,
   createVoiceSession,
   createRoomName,
+  firstNameOnly,
 } = require("../src/Services/livekitToken.service.js");
 
 const USER = { id: "user-1", fullName: "Test User", tokenVersion: 3 };
@@ -45,6 +46,8 @@ test("agent dispatch metadata carries the user scope and short-lived agent token
   const metadata = JSON.parse(dispatch.metadata);
   assert.equal(metadata.user_id, "user-1");
   assert.equal(metadata.workout_id, "workout-1");
+  assert.equal(metadata.first_name, "Test");
+  assert.equal(metadata.email, undefined);
 
   const agentPayload = jwt.decode(metadata.agent_token);
   assert.equal(agentPayload.id, "user-1");
@@ -71,8 +74,7 @@ test("room names are unique and do not contain the raw user id", () => {
   assert.equal(a.includes("user-1"), false);
 });
 
-test("missing LiveKit configuration is a sanitized configuration error", () => {
-  const saved = process.env.LIVEKIT_API_SECRET;
+test("missing LiveKit configuration is a sanitized configuration error", () => {  const saved = process.env.LIVEKIT_API_SECRET;
   delete process.env.LIVEKIT_API_SECRET;
   try {
     assert.throws(
@@ -85,4 +87,12 @@ test("missing LiveKit configuration is a sanitized configuration error", () => {
   } finally {
     process.env.LIVEKIT_API_SECRET = saved;
   }
+});
+
+test("first name is sanitized and bounded", () => {
+  assert.equal(firstNameOnly("Prathamesh S. Patil"), "Prathamesh");
+  assert.equal(firstNameOnly("  "), "");
+  assert.equal(firstNameOnly("<script>"), "script");
+  assert.equal(firstNameOnly("José"), "José");
+  assert.equal(firstNameOnly("A".repeat(80)).length, 40);
 });

@@ -62,6 +62,16 @@ const createAgentAccessToken = ({ userId, tokenVersion = 0 }) => {
   );
 };
 
+/**
+ * First name only, for a natural greeting. Never send the full profile or
+ * email to the agent. Unicode letters are kept; unexpected characters are
+ * stripped and the value is bounded.
+ */
+const firstNameOnly = (fullName) => {
+  const first = String(fullName || "").trim().split(/\s+/)[0] || "";
+  return first.replace(/[^\p{L}\p{M}.'-]/gu, "").slice(0, 40);
+};
+
 const createParticipantToken = ({
   userId,
   userName,
@@ -78,6 +88,8 @@ const createParticipantToken = ({
     user_id: userId,
     agent_token: agentToken,
   };
+  const firstName = firstNameOnly(userName);
+  if (firstName) agentMetadata.first_name = firstName;
   if (workoutId) agentMetadata.workout_id = workoutId;
 
   const payload = {
@@ -144,6 +156,7 @@ module.exports = {
   AGENT_TOKEN_TTL_SECONDS,
   getLiveKitConfig,
   createRoomName,
+  firstNameOnly,
   createAgentAccessToken,
   createParticipantToken,
   createVoiceSession,
