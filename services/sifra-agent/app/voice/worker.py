@@ -40,6 +40,7 @@ from app.utils.logging import get_logger, log_event  # noqa: E402
 from app.voice.agent import SifraCoachAgent, make_text_input_handler  # noqa: E402
 from app.voice.bridge import VoiceCoachBridge  # noqa: E402
 from app.voice.errors import classify_provider_error  # noqa: E402
+from app.voice.usage import SessionUsage  # noqa: E402
 from app.voice.providers import (  # noqa: E402
     build_silero_vad,
     build_voice_providers,
@@ -66,9 +67,11 @@ def _log_provider_error(event) -> None:
               retry_after_s=info.retry_after_s, detail=info.message)
 
 
-def _log_session_close(event) -> None:
+def _log_session_close(event, usage: SessionUsage | None = None) -> None:
     log_event(logger, "voice_session_close", reason=str(event.reason),
               had_error=event.error is not None)
+    if usage is not None:
+        log_event(logger, "voice_usage_summary", **usage.summary())
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -97,6 +100,8 @@ async def sifra_session(ctx: JobContext) -> None:
     grant = parse_dispatch_metadata(getattr(ctx.job, "metadata", "") or "")
     if grant:
         log_event(logger, "voice_session_grant", **grant.public_summary())
+        if grant.workout_id:
+            bridge.context.update(workout_id=grant.workout_id)
     else:
         log_event(logger, "voice_session_no_grant", level=logging.WARNING,
                   detail="No backend grant in dispatch metadata; workout data tools are unavailable.")
@@ -125,7 +130,8 @@ async def sifra_session(ctx: JobContext) -> None:
             topic="sifra.control",
         )
 
-    agent = SifraCoachAgent(bridge, control_sender=send_control)
+    agent = SifraCoachAgent(bridge, control_sender=send_control,
+                            workout_tools_available=bool(grant))
 
     session = AgentSession(
         stt=providers.stt,
@@ -140,7 +146,9 @@ async def sifra_session(ctx: JobContext) -> None:
         },
     )
     session.on("error", _log_provider_error)
-    session.on("close", _log_session_close)
+    usage = SessionUsage()
+    session.on("metrics_collected", lambda event: usage.record(event.metrics))
+    session.on("close", lambda event: _log_session_close(event, usage))
     await session.start(
         agent=agent,
         room=ctx.room,

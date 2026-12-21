@@ -23,6 +23,19 @@ export const AGENT_STATE = Object.freeze({
 
 const CONTROL_ACTIONS = new Set(["pause", "resume", "end"]);
 
+const ACTIVE_VOICE_STATUSES = new Set([
+  VOICE_STATUS.REQUESTING_TOKEN,
+  VOICE_STATUS.CONNECTING,
+  VOICE_STATUS.CONNECTED,
+  VOICE_STATUS.RECONNECTING,
+]);
+
+/** True only when a new voice session can safely start. */
+export function canStartVoiceSession({ status, hasRoom = false, starting = false } = {}) {
+  if (hasRoom || starting) return false;
+  return !ACTIVE_VOICE_STATUSES.has(status);
+}
+
 /** Parse an agent data-channel control message. Returns null for anything else. */
 export function parseWorkoutControl(payload) {
   try {
@@ -57,15 +70,42 @@ export function normalizeAgentState(value) {
     : null;
 }
 
-/** Append a final transcription segment, bounded so a long session cannot grow forever. */
-export function appendTranscriptEntry(entries, { identity, text }, limit = 50) {
+/**
+ * Upsert a transcription segment, bounded so a long session cannot grow forever.
+ *
+ * The agent emits interim updates and then a final event for the same
+ * `lk.segment_id`. Keying by participant + segment replaces the partial text
+ * with the final text and collapses duplicate finals, while a genuinely
+ * repeated utterance has a new segment id and is preserved.
+ */
+export function appendTranscriptEntry(
+  entries,
+  { identity, text, final = true, segmentId = null, streamId = null },
+  limit = 50
+) {
   const clean = String(text || "").trim();
   if (!clean) return entries;
+  const who = identity || "unknown";
+  const key = segmentId
+    ? `${who}:segment:${segmentId}`
+    : `${who}:stream:${streamId || entries.length}`;
+
+  const index = entries.findIndex((entry) => entry.key === key);
+  if (index >= 0) {
+    const existing = entries[index];
+    if (existing.final && final && existing.text === clean) return entries;
+    const next = entries.slice();
+    next[index] = { ...existing, text: clean, final: Boolean(final) };
+    return next;
+  }
+
   const entry = {
-    id: `${identity || "unknown"}-${entries.length}`,
-    identity: identity || "unknown",
-    isAgent: String(identity || "").startsWith("agent-"),
+    id: key,
+    key,
+    identity: who,
+    isAgent: who.startsWith("agent-"),
     text: clean,
+    final: Boolean(final),
   };
   return [...entries, entry].slice(-limit);
 }

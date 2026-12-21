@@ -3,9 +3,8 @@ import api from "../api/axios";
 /**
  * Single shared TTS + audio playback path.
  *
- * Extracted from `useVoiceCoach` so the workout-completion announcement reuses
- * the EXACT same transport, cache and fallback as live coaching - there is no
- * second ElevenLabs implementation anywhere in the app.
+ * Shared by the workout-completion announcement and any remaining cue callers,
+ * so there is no second ElevenLabs implementation in the app.
  *
  * This module is deliberately module-level (not a hook): the completion
  * announcement must keep playing across the navigation to the Dashboard, and a

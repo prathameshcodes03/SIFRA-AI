@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import Footer from "../components/Footer";
 import AppShell from "../components/Dashboard/AppShell";
 import SquatCameraFeed from "../components/Workout/SquatCameraFeed";
 import PushupCameraFeed from "../components/Workout/PushupCameraFeed";
-import VoiceFeedback from "../components/Workout/VoiceFeedback";
 import VoiceCoachLive from "../components/Workout/VoiceCoachLive";
 import { useWorkout } from "../Context/WorkoutContext";
 import { findNextSessionExercise } from "../exercises/workoutPlan";
-import useVoiceCoach from "../hooks/useVoiceCoach";
-import { announceWorkoutCompletion } from "../voice/completionVoice";
 import { applyWorkoutControl } from "../voice/livekitVoice";
-import { Dumbbell, ArrowLeft, Layers, Sparkles } from "lucide-react";
+import { Dumbbell, ArrowLeft } from "lucide-react";
 
 const Workout = () => {
   const [searchParams] = useSearchParams();
@@ -44,17 +41,6 @@ const Workout = () => {
     [workouts, workoutId]
   );
 
-  const {
-    currentMessage,
-    isSpeaking,
-    isLoading,
-    isMuted,
-    setIsMuted,
-    speak,
-    stop,
-    setCurrentMessage,
-  } = useVoiceCoach({ initialMessage: "" });
-
   // Voice-coach commands arrive over the LiveKit data channel. They pause the
   // camera/rep loop and can end the session, but never restart it silently.
   const [voiceControl, setVoiceControl] = useState({ paused: false, ended: false });
@@ -62,53 +48,6 @@ const Workout = () => {
   const handleVoiceControl = useCallback((control) => {
     setVoiceControl((previous) => applyWorkoutControl(previous, control));
   }, []);
-
-  const handleVoiceActive = useCallback(
-    (active) => {
-      // The LiveKit coach and the older cue voice must not talk over each other.
-      if (active) stop();
-    },
-    [stop]
-  );
-
-  useEffect(() => {
-    // The coach must wait for a real, completed movement. Generic starting
-    // tips looked like two simultaneous AI verdicts even while the user was
-    // standing still.
-    setCurrentMessage("");
-  }, [exercise, setCurrentMessage]);
-
-  const handleReplay = () => {
-    speak(currentMessage, { force: true });
-  };
-
-  const handleToggleMute = () => {
-    if (!isMuted) {
-      stop();
-    }
-    setIsMuted((prev) => !prev);
-  };
-
-  const handleFormFeedback = (feedback) => {
-    if (feedback?.message) {
-      speak(feedback.message);
-    }
-  };
-
-  /**
-   * The ENTIRE workout finished (Camerafeed only calls this after the backend
-   * confirms completion of the final exercise).
-   *
-   * `isMuted` is the existing voice-coach preference - if the user turned voice
-   * off, nothing is spoken, but the message is still shown on screen and can
-   * still be replayed from the Voice Coach card's "Replay Cue" button.
-   */
-  const handleWorkoutComplete = ({ workoutKey }) =>
-    announceWorkoutCompletion({
-      workoutKey,
-      muted: isMuted,
-      onMessage: setCurrentMessage,
-    });
 
   if (isInvalid) {
     return (
@@ -211,8 +150,6 @@ const Workout = () => {
             sets={sets}
             reps={reps}
             paused={voiceControl.paused || voiceControl.ended}
-            onFormFeedback={handleFormFeedback}
-            onWorkoutComplete={handleWorkoutComplete}
             nextWorkout={nextWorkout}
           />
         ) : (
@@ -222,27 +159,16 @@ const Workout = () => {
             sets={sets}
             reps={reps}
             paused={voiceControl.paused || voiceControl.ended}
-            onFormFeedback={handleFormFeedback}
-            onWorkoutComplete={handleWorkoutComplete}
             nextWorkout={nextWorkout}
           />
         )}
 
-        {/* Real-Time Voice Coach HUD Card */}
-        <VoiceFeedback
-          message={currentMessage}
-          isSpeaking={isSpeaking}
-          isLoading={isLoading}
-          isMuted={isMuted}
-          onToggleMute={handleToggleMute}
-          onReplay={handleReplay}
-        />
-
-        {/* Live conversational coach (LiveKit + Vaaya) */}
+        {/* Live conversational coach (LiveKit + Vaaya). This is the primary
+            and only voice interface on the workout page. */}
         <VoiceCoachLive
           workoutId={workoutId}
           onControl={handleVoiceControl}
-          onActiveChange={handleVoiceActive}
+          paused={voiceControl.paused || voiceControl.ended}
         />
       </div>
     </AppShell>

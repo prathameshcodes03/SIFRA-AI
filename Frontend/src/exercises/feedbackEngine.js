@@ -14,7 +14,7 @@
  * session and call update() on every camera frame.
  *
  * The engine does NOT speak audio itself. It returns a feedback decision
- * object that the caller (Camerafeed) passes to useVoiceCoach.
+ * object that the caller decides whether to surface.
  */
 
 import { CORRECT_LABEL_BY_EXERCISE } from "./coaching.js";

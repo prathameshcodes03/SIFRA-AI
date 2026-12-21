@@ -53,6 +53,19 @@ class VoiceCoachBridge:
             " sentences and never read out internal stage names or state values."
             " Repetition counts, form assessments and workout plans are only available when a"
             " tool returns them; never guess them."
+            " You can discuss workout plans, but you cannot create, modify or save workouts;"
+            " direct the user to the Workout Plan screen for that."
+            " When the user says they finished, call get_workout_status for the linked workout."
+            " Congratulate only if the stored workout is completed; use the stored sets and"
+            " repetitions, never the planned target as if it were completed. If it is not"
+            " complete, say honestly what remains. Never claim something was saved without a"
+            " successful tool result. Mention a completed workout once; do not repeat the"
+            " congratulations on later turns."
+            " Do not repeat your opening greeting on later turns."
+            " Use session or tool facts for motivation: never invent reps, sets, remaining"
+            " reps, form scores or what you saw. Only mention remaining reps when a tool"
+            " provides them. Keep corrections short and only when a form issue was actually"
+            " reported."
         )
 
     # ---- conversation guardrails ----

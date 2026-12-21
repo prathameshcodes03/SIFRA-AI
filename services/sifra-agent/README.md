@@ -31,6 +31,31 @@ application through Express and an MCP tool bridge.
 They are read-only, argument-validated and never touch the database directly.
 `reps_target` is a plan target, not a live completed-rep count.
 
+## Voice experience
+- One Live Voice Coach card owns the voice UI (status, mic mute, transcript,
+  pause/resume/end, disconnect); the old duplicate cue-voice card was removed.
+- Greeting: with an MCP grant the agent calls `get_workout_plan` and mentions
+  the real first exercise, sets and reps. Without a grant it uses an honest
+  general greeting. A failed lookup is reported, never invented.
+- The MCP bridge and agent JWT are read-only. SIFRA may discuss a plan but
+  cannot save one; the Workout Plan screen owns writes.
+- Completion is conversational: `get_workout_status` must confirm the stored
+  workout before SIFRA congratulates, using stored sets/reps and reporting
+  partial completion honestly. It is not automatic frontend detection.
+- Personality: energetic, playful, cheeky, lightly flirtatious when
+  appropriate, never sexual or shaming; a serious coaching tone is honoured.
+- General conversation is supported. Current date/time comes from the
+  `get_current_time` tool using `USER_TIMEZONE` (default `Asia/Kolkata`), never
+  from model memory.
+- Transcript entries are keyed by participant + `lk.segment_id`; partial text
+  is replaced by the final text and duplicate finals are collapsed, while
+  genuinely repeated utterances are preserved.
+- Usage: LiveKit `metrics_collected` events feed a per-session summary logged
+  as `voice_usage_summary` (LLM prompt/completion/reasoning/total tokens, STT
+  audio seconds, TTS characters/audio seconds). When the provider reports no
+  token metadata the summary says so. No transcripts or request content are
+  logged for usage.
+
 ## Setup
 ```bash
 cd services/sifra-agent
@@ -50,6 +75,7 @@ cp .env.example .env    # fill credentials locally; never commit .env
 | `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit Cloud project. |
 | `LIVEKIT_AGENT_NAME` | Dispatch name, default `sifra-voice-coach`. |
 | `SIFRA_BACKEND_URL` | Express base URL used by MCP tools (default `http://127.0.0.1:3000`). |
+| `USER_TIMEZONE` | IANA zone for trusted date/time answers (default `Asia/Kolkata`). |
 
 Get a Vaaya key at <https://vaaya.ai/api-keys>. The free tier uses
 `vaaya/free`: 200,000 LLM tokens/day (after the one-time GitHub check),

@@ -16,6 +16,7 @@ import {
   AGENT_STATE,
   VOICE_STATUS,
   appendTranscriptEntry,
+  canStartVoiceSession,
   describeVoiceError,
   normalizeAgentState,
   parseWorkoutControl,
@@ -40,7 +41,7 @@ const AGENT_STATE_LABEL = {
 const isLive = (status) =>
   [VOICE_STATUS.CONNECTED, VOICE_STATUS.RECONNECTING].includes(status);
 
-const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
+const VoiceCoachLive = ({ workoutId = null, onControl, paused = false }) => {
   const [status, setStatus] = useState(VOICE_STATUS.IDLE);
   const [error, setError] = useState("");
   const [muted, setMuted] = useState(false);
@@ -48,15 +49,10 @@ const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
   const [transcript, setTranscript] = useState([]);
 
   const roomRef = useRef(null);
+  const startingRef = useRef(false);
   const audioContainerRef = useRef(null);
   const onControlRef = useRef(onControl);
-  const onActiveChangeRef = useRef(onActiveChange);
   onControlRef.current = onControl;
-  onActiveChangeRef.current = onActiveChange;
-
-  const setActive = useCallback((active) => {
-    onActiveChangeRef.current?.(active);
-  }, []);
 
   const teardown = useCallback(async () => {
     const room = roomRef.current;
@@ -72,8 +68,7 @@ const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
     if (audioContainerRef.current) audioContainerRef.current.innerHTML = "";
     setMuted(false);
     setAgentState(null);
-    setActive(false);
-  }, [setActive]);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -82,7 +77,12 @@ const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
   }, [teardown]);
 
   const startVoice = async () => {
-    if (roomRef.current || isLive(status)) return;
+    if (!canStartVoiceSession({
+      status,
+      hasRoom: Boolean(roomRef.current),
+      starting: startingRef.current,
+    })) return;
+    startingRef.current = true;
     setError("");
     setTranscript([]);
     setStatus(VOICE_STATUS.REQUESTING_TOKEN);
@@ -139,17 +139,23 @@ const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
         .on(RoomEvent.Disconnected, () => {
           setStatus(VOICE_STATUS.DISCONNECTED);
           setAgentState(null);
-          setActive(false);
         });
 
       room.registerTextStreamHandler("lk.transcription", (reader, info) => {
         reader
           .readAll()
-          .then((text) =>
+          .then((text) => {
+            const attributes = reader.info?.attributes || {};
             setTranscript((previous) =>
-              appendTranscriptEntry(previous, { identity: info.identity, text })
-            )
-          )
+              appendTranscriptEntry(previous, {
+                identity: info.identity,
+                text,
+                final: attributes["lk.transcription_final"] === "true",
+                segmentId: attributes["lk.segment_id"] || null,
+                streamId: reader.info?.id || null,
+              })
+            );
+          })
           .catch(() => {});
       });
 
@@ -158,11 +164,12 @@ const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
 
       setMuted(false);
       setStatus(VOICE_STATUS.CONNECTED);
-      setActive(true);
     } catch (connectError) {
       setError(describeVoiceError(connectError));
       setStatus(VOICE_STATUS.ERROR);
       await teardown();
+    } finally {
+      startingRef.current = false;
     }
   };
 
@@ -251,6 +258,12 @@ const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
               SIFRA: {agentLabel}
             </span>
 
+            {paused && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
+                Workout paused
+              </span>
+            )}
+
             <button
               type="button"
               onClick={toggleMute}
@@ -275,6 +288,12 @@ const VoiceCoachLive = ({ workoutId = null, onControl, onActiveChange }) => {
           </>
         )}
       </div>
+
+      {!live && (
+        <p className="mt-2 text-xs text-slate-500">
+          Microphone access is requested only after you press Start Voice Coach.
+        </p>
+      )}
 
       {transcript.length > 0 && (
         <div className="mt-4 max-h-56 space-y-2 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/60 p-3">

@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 
 import {
   AGENT_STATE,
+  VOICE_STATUS,
   appendTranscriptEntry,
   applyWorkoutControl,
+  canStartVoiceSession,
   describeVoiceError,
   normalizeAgentState,
   parseWorkoutControl,
@@ -52,9 +54,60 @@ test("transcript entries are labelled and bounded", () => {
   assert.equal(entries[1].isAgent, false);
 
   for (let index = 0; index < 10; index += 1) {
-    entries = appendTranscriptEntry(entries, { identity: "user-1", text: `line ${index}` }, 3);
+    entries = appendTranscriptEntry(
+      entries,
+      { identity: "user-1", text: `line ${index}`, streamId: String(index) },
+      3
+    );
   }
   assert.equal(entries.length, 3);
+});
+
+test("partial transcripts are replaced by their final segment", () => {
+  let entries = [];
+  entries = appendTranscriptEntry(entries, {
+    identity: "user-1", text: "Rig", final: false, segmentId: "seg-1",
+  });
+  entries = appendTranscriptEntry(entries, {
+    identity: "user-1", text: "Right.", final: true, segmentId: "seg-1",
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].text, "Right.");
+  assert.equal(entries[0].final, true);
+
+  // A duplicated final event for the same segment must not append again.
+  entries = appendTranscriptEntry(entries, {
+    identity: "user-1", text: "Right.", final: true, segmentId: "seg-1",
+  });
+  assert.equal(entries.length, 1);
+});
+
+test("legitimate repeated speech with new segment ids is preserved", () => {
+  let entries = [];
+  entries = appendTranscriptEntry(entries, {
+    identity: "user-1", text: "Right.", final: true, segmentId: "seg-1",
+  });
+  entries = appendTranscriptEntry(entries, {
+    identity: "user-1", text: "Right.", final: true, segmentId: "seg-2",
+  });
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries.map((e) => e.text), ["Right.", "Right."]);
+});
+
+test("voice start is guarded against duplicate sessions", () => {
+  assert.equal(canStartVoiceSession({ status: VOICE_STATUS.IDLE }), true);
+  assert.equal(canStartVoiceSession({ status: VOICE_STATUS.DISCONNECTED }), true);
+  assert.equal(canStartVoiceSession({ status: VOICE_STATUS.ERROR }), true);
+  for (const status of [
+    VOICE_STATUS.REQUESTING_TOKEN,
+    VOICE_STATUS.CONNECTING,
+    VOICE_STATUS.CONNECTED,
+    VOICE_STATUS.RECONNECTING,
+  ]) {
+    assert.equal(canStartVoiceSession({ status }), false, status);
+  }
+  assert.equal(canStartVoiceSession({ status: VOICE_STATUS.IDLE, hasRoom: true }), false);
+  assert.equal(canStartVoiceSession({ status: VOICE_STATUS.IDLE, starting: true }), false);
 });
 
 test("voice errors become actionable messages", () => {

@@ -86,3 +86,21 @@ def test_bridge_does_not_require_unused_text_provider_credentials():
     ))
     out = bridge.handle_user_text("Hello SIFRA")
     assert out.speak_verbatim is False
+
+
+def test_instructions_require_verified_completion_and_read_only_plans():
+    text = VoiceCoachBridge("s", Settings()).instructions()
+    assert "get_workout_status" in text
+    assert "Congratulate only if the stored workout is completed" in text
+    assert "cannot create, modify or save workouts" in text
+    assert "Do not repeat your opening greeting" in text
+
+
+def test_personality_and_time_grounding_rules():
+    text = VoiceCoachBridge("s", Settings()).instructions()
+    assert "playful" in text
+    assert "cheeky" in text
+    assert "serious coaching tone" in text
+    assert "Never use sexual content" in text
+    assert "get_current_time" in text
+    assert "remaining reps" in text

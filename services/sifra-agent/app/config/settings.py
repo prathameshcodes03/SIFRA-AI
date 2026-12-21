@@ -28,6 +28,7 @@ class Settings(BaseModel):
     vaaya_llm_base_url: str = "https://vaaya.ai/api/llm/v1"
 
     backend_url: str = "http://127.0.0.1:3000"
+    user_timezone: str = "Asia/Kolkata"
 
     # Legacy (deprecated): retained for Stage 1 text-level compatibility only.
     sarvam_api_key: str = ""
@@ -71,6 +72,7 @@ class Settings(BaseModel):
             vaaya_tts_voice=get("VAAYA_TTS_VOICE", "alloy"),
             vaaya_llm_base_url=get("VAAYA_LLM_BASE_URL", "https://vaaya.ai/api/llm/v1"),
             backend_url=get("SIFRA_BACKEND_URL") or get("BACKEND_URL", "http://127.0.0.1:3000"),
+            user_timezone=get("USER_TIMEZONE", "Asia/Kolkata"),
             sarvam_api_key=get("SARVAM_API_KEY"),
             sarvam_stt_model=get("SARVAM_STT_MODEL"),
             sarvam_stt_mode=get("SARVAM_STT_MODE", "transcribe"),

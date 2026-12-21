@@ -8,8 +8,8 @@
  *
  * This gate remembers when *each* cue was last accepted, so a repeat is
  * recognised even when other messages were spoken in between. It is pure: no
- * timers, no audio, no network. `useVoiceCoach` consults it before doing any
- * work, which is what keeps the credit-spending request off the hot path.
+ * timers, no audio, no network. Coaching callers consult it before doing any
+ * work, which is what keeps a credit-spending request off the hot path.
  */
 
 /** An identical cue must not be re-requested within this window. */
