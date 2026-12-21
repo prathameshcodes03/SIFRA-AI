@@ -24,8 +24,6 @@ test("push-up pipeline refuses the 26-joint model on MediaPipe-33", () => {
   assert.equal(pipeline.poseModel, POSE_MODEL_MEDIAPIPE_33);
   assert.equal(pipeline.landmarks, 33);
   assert.equal(pipeline.sequenceSchema, "mediapipe33_common13_xy_16frames");
-  assert.equal(pipeline.poseEstimatorSchema, "rehab24_6_26joint_xy");
-  assert.equal(pipeline.poseEstimatorAvailable, false);
   assert.equal(pipeline.sequenceMlEnabled, true);
   assert.equal(pipeline.legacyAngleMlEnabled, false);
   assert.match(pipeline.mlDisclaimer, /Cross-domain/);

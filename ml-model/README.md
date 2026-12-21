@@ -24,16 +24,13 @@ because no active application workflow used it.
 
 ## Push-up models
 
-- **REHAB24-6 26-joint Logistic Regression** (`artifacts/pushups/pushup_final_pipeline.joblib`):
-  the original authoritative model. Unchanged; it accepts only the 26-joint
-  Motive schema and rejects MediaPipe-33.
-- **MediaPipe common-13 Logistic Regression** (`artifacts/pushups/pushup_mp33_pipeline.joblib`):
-  a separate live-camera model trained from the same genuine Push-up labels,
-  using the 13 landmarks MediaPipe genuinely provides and the 111-feature
-  schema. Participant-grouped LOPO balanced accuracy is recorded in
-  `pushup_mp33_metadata.json` (about 76%). It is cross-domain (Motive training
-  coordinates vs MediaPipe inference), uncalibrated and **not physically
-  validated**; it does not replace the 26-joint model.
+- The **original REHAB24-6 26-joint Logistic Regression** is **retired from active inference**. Its historical participant-grouped cross-validation accuracy (~80.84%) is **not** the accuracy of the current webcam model.
+- The **current webcam model** is the separate MediaPipe common-13 Logistic
+  Regression (`artifacts/pushups/pushup_mp33_pipeline.joblib`): 13 landmarks
+  MediaPipe genuinely provides, 111 features, 16-frame sequences. Its
+  participant-held-out LOPO accuracy is 76.2% (macro-F1 76.1%). Real-world
+  webcam accuracy has **not** been established; it is cross-domain
+  (Motive training coordinates vs MediaPipe inference) and uncalibrated.
 
 ## Install
 

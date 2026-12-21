@@ -6,17 +6,15 @@
  *
  * Contract notes:
  *  - Squat: the trained XGBoost model consumes MediaPipe-33 sequences.
- *  - Push-up: the ORIGINAL model consumes the REHAB24-6 26-joint schema and is
- *    never fed MediaPipe data. The live camera uses a SEPARATE common-13 model
- *    trained from the genuine Push-up labels; it is served by its own endpoint
- *    and is explicitly cross-domain/uncalibrated.
+ *  - Push-up: the original REHAB24-6 26-joint model is retired. The live
+ *    webcam path uses the separate MediaPipe common-13 model, served by its
+ *    own endpoint; it is cross-domain and uncalibrated.
  */
 
 export const SEQUENCE_FRAMES = 16;
 export const SQUAT_LANDMARKS = 33;
 // Live MediaPipe input for the separate Push-up common-13 model.
 export const PUSHUP_LANDMARKS = 33;
-export const PUSHUP_REHAB_LANDMARKS = 26;
 const SEQUENCE_LANDMARKS = { squat: SQUAT_LANDMARKS, pushup: PUSHUP_LANDMARKS };
 const PUSHUP_MP33_ENDPOINT = "/api/workout/predict_pushup_mp33_sequence";
 const SQUAT_ENDPOINT = "/api/workout/predict_sequence/squat";

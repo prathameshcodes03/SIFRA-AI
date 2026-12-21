@@ -103,6 +103,12 @@ test("route: unknown exercise is rejected", async () => {
   const r = await post("/api/workout/predict_sequence/burpee", { frames: squatFrames() });
   assert.equal(r.status, 400);
 });
+test("route: retired REHAB Push-up sequence is rejected with 400", async () => {
+  const pushup26 = Array.from({ length: 16 }, () =>
+    Array.from({ length: 26 }, () => [0.5, 0.5]));
+  const r = await post("/api/workout/predict_sequence/pushup", { frames: pushup26 });
+  assert.equal(r.status, 400);
+});
 test("route: ML service validation error maps to 422", async () => {
   stubHandler = (req, res) => { res.statusCode = 422; res.end(JSON.stringify({ detail: "bad" })); };
   const r = await post("/api/workout/predict_sequence/squat", { frames: squatFrames() });

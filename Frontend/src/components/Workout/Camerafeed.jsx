@@ -290,9 +290,8 @@ const Camerafeed = ({
     poseVisibilityRef.current?.reset();
     smoothedKneeAngleRef.current = null;
     squatRepRef.current?.reset();
-    // Fresh ML sequence session per exercise: the Squat model consumes
-    // MediaPipe-33 windows; Push-up live inference is unavailable because the
-    // model requires the REHAB24-6 26-joint schema (see pushup_compat.py).
+    // Fresh ML sequence session per exercise: both supported exercises use
+    // MediaPipe-33 windows; Push-up is served by the separate common-13 model.
     repCounterRef.current = 0;
     if (activePipeline?.sequenceMlEnabled) {
       sequenceAssessorRef.current = createSequenceAssessor({

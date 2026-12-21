@@ -5,16 +5,13 @@
  * have different ML input contracts and therefore different capabilities:
  *
  *  - Squat: MediaPipe-33 -> 429 features -> existing XGBoost sequence model.
- *  - Push-up: the existing Push-up sequence model requires the REHAB24-6
- *    26-joint Motive skeleton, which a webcam/MediaPipe pipeline cannot
- *    produce without fabricating joints. Sequence ML therefore stays off and
- *    the UI says so; repetition tracking and rule-based coaching stay on.
+ *  - Push-up: the original REHAB24-6 26-joint model is retired from inference.
+ *    The current webcam model is the separate MediaPipe common-13 classifier
+ *    (16 x MediaPipe-33 frames, 111 features).
  *
  * Only one pipeline is mounted at a time, so there is never a second webcam
  * stream.
  */
-
-import { PUSHUP_ESTIMATOR_SCHEMA } from "./pushupPoseEstimator";
 
 export const POSE_MODEL_MEDIAPIPE_33 = "mediapipe_pose_33";
 
@@ -42,10 +39,6 @@ export const CAMERA_PIPELINES = Object.freeze({
     poseModel: POSE_MODEL_MEDIAPIPE_33,
     landmarks: 33,
     sequenceSchema: "mediapipe33_common13_xy_16frames",
-    poseEstimatorSchema: PUSHUP_ESTIMATOR_SCHEMA,
-    // The original REHAB24-6 estimator is still unavailable; the live ML path
-    // is the separate MediaPipe common-13 model instead.
-    poseEstimatorAvailable: false,
     sequenceMlEnabled: true,
     // The legacy angle model is not the 26-joint Push-up model. Showing its
     // Push-up labels as ML form verdicts would overstate what was measured.

@@ -109,7 +109,6 @@ def test_pushup_feature_parity_with_training_export():
 # ---------------------------------------------------------------- artifacts
 @pytest.mark.parametrize("exercise,path", [
     ("squat", ARTIFACTS / "squats" / "squat_xgboost_pipeline.joblib"),
-    ("pushup", ARTIFACTS / "pushups" / "pushup_final_pipeline.joblib"),
 ])
 def test_pipeline_loads_and_predicts(exercise, path):
     pipe = joblib.load(path)
@@ -125,7 +124,6 @@ def test_pipeline_loads_and_predicts(exercise, path):
 
 @pytest.mark.parametrize("exercise,metadata_path", [
     ("squat", ARTIFACTS / "squats" / "squat_model_metadata.json"),
-    ("pushup", ARTIFACTS / "pushups" / "pushup_model_metadata.json"),
 ])
 def test_metadata_matches_artifact(exercise, metadata_path):
     metadata = json.loads(metadata_path.read_text())
@@ -143,8 +141,9 @@ def test_model_status(client):
     r = client.get("/model_status")
     assert r.status_code == 200
     body = r.json()
-    assert body["squat"]["loaded"] and body["pushup"]["loaded"]
-    assert body["squat"]["n_features"] == 429 and body["pushup"]["n_features"] == 215
+    assert body["squat"]["loaded"]
+    assert body["squat"]["n_features"] == 429
+    assert "pushup" not in body  # original REHAB24-6 model retired
     assert body["pushup_mp33"]["loaded"]
     assert body["pushup_mp33"]["n_features"] == 111
     assert body["pushup_mp33"]["cross_domain"] is True
@@ -164,26 +163,6 @@ def test_squat_endpoint_matches_offline_pipeline(client):
     assert body["probability_correct"] == pytest.approx(expected_prob, abs=1e-6)
     assert body["calibrated"] is False
     assert body["input_schema"] == "mediapipe33_xy_16frames"
-
-
-def test_pushup_endpoint_matches_offline_pipeline(client):
-    frames = _fixture_frames("pushup")
-    r = client.post("/predict_pushup_sequence", json={"frames": frames})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    pipe = joblib.load(ARTIFACTS / "pushups" / "pushup_final_pipeline.joblib")
-    features = _fixture_features("pushup")[list(pipe.feature_names_in_)]
-    expected_label = int(pipe.predict(features)[0])
-    expected_prob = float(pipe.predict_proba(features)[0, list(pipe.classes_).index(1)])
-    assert body["label"] == expected_label
-    assert body["probability_correct"] == pytest.approx(expected_prob, abs=1e-6)
-    assert body["calibrated"] is False
-    assert body["input_schema"] == "rehab24_6_26joint_xy_16frames"
-
-
-def test_wrong_landmark_count_rejected(client):
-    r = client.post("/predict_pushup_sequence", json={"frames": _fixture_frames("squat")})
-    assert r.status_code == 422
 
 
 def test_pushup_mp33_endpoint_matches_separate_artifact(client):
@@ -216,6 +195,12 @@ def test_pushup_mp33_endpoint_matches_separate_artifact(client):
 def test_pushup_mp33_rejects_26_joint_input(client):
     r = client.post("/predict_pushup_mp33_sequence", json={"frames": _fixture_frames("pushup")})
     assert r.status_code == 422
+
+
+def test_original_pushup_endpoint_is_retired(client):
+    r = client.post("/predict_pushup_sequence", json={"frames": _fixture_frames("pushup")})
+    assert r.status_code == 404
+    assert "/predict_pushup_sequence" not in client.get("/openapi.json").json()["paths"]
 
 
 def test_wrong_frame_count_rejected(client):

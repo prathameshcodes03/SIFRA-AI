@@ -16,7 +16,7 @@ const router = express.Router();
 
 router.post("/predict", mlPredictionLimiter, predictWorkoutForm);
 
-// Sequence models: /predict_sequence/squat | /predict_sequence/pushup
+// Sequence model: /predict_sequence/squat (the REHAB24-6 Push-up model was retired)
 router.post("/predict_sequence/:exercise", mlPredictionLimiter, predictSequenceForm);
 
 // Separate MediaPipe-common-13 Push-up model (16 frames x 33 landmarks).

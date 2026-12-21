@@ -103,7 +103,7 @@ const predictWorkoutForm = async (req, res) => {
 // Sequence models (Squat: MediaPipe-33, Push-up: REHAB24-6 26-joint)
 // ---------------------------------------------------------------------------
 const SEQUENCE_FRAMES = 16;
-const SEQUENCE_LANDMARKS = { squat: 33, pushup: 26 };
+const SEQUENCE_LANDMARKS = { squat: 33 };
 
 const validateSequenceFrames = (body, exercise) => {
   if (!body || typeof body !== "object") {
@@ -111,7 +111,7 @@ const validateSequenceFrames = (body, exercise) => {
   }
   const expected = SEQUENCE_LANDMARKS[exercise];
   if (!expected) {
-    return { error: "Exercise must be one of: squat, pushup." };
+    return { error: "Exercise must be squat." };
   }
   const { frames } = body;
   if (!Array.isArray(frames)) return { error: "frames must be an array." };

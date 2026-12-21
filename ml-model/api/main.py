@@ -16,16 +16,13 @@ if str(ML_MODEL_DIRECTORY / "src") not in sys.path:
     sys.path.insert(0, str(ML_MODEL_DIRECTORY / "src"))
 
 from sifra_ml.inference.form_predictor import FormPredictor
-from sifra_ml.features.sequence_features import (compute_pushup_sequence_features,
-                                                compute_squat_sequence_features)
+from sifra_ml.features.sequence_features import compute_squat_sequence_features
 from sifra_ml.features.pushup_mp33 import compute_pushup_mp33_sequence_features
 
 SQUAT_PIPELINE_PATH = ML_MODEL_DIRECTORY / "artifacts" / "squats" / "squat_xgboost_pipeline.joblib"
-PUSHUP_PIPELINE_PATH = ML_MODEL_DIRECTORY / "artifacts" / "pushups" / "pushup_final_pipeline.joblib"
 PUSHUP_MP33_PIPELINE_PATH = ML_MODEL_DIRECTORY / "artifacts" / "pushups" / "pushup_mp33_pipeline.joblib"
 SEQUENCE_FRAMES = 16
 SQUAT_LANDMARKS = 33
-PUSHUP_LANDMARKS = 26
 
 
 SUPPORTED_EXERCISES = {"squat", "pushup", "plank"}
@@ -83,7 +80,8 @@ async def model_lifespan(app):
         print(f"SIFRA ML model failed to load: {error}")
 
     # Sequence models (Squat XGBoost, Push-up Logistic Regression): loaded once.
-    for name, path in (("squat", SQUAT_PIPELINE_PATH), ("pushup", PUSHUP_PIPELINE_PATH)):
+    # Squat sequence model. The original REHAB24-6 Push-up model is retired.
+    for name, path in (("squat", SQUAT_PIPELINE_PATH),):
         try:
             pipeline = joblib.load(path)
             setattr(app.state, f"{name}_pipeline", pipeline)
@@ -297,20 +295,6 @@ class SequenceRequest(BaseModel):
         return value
 
 
-def _frames_to_frame_table(exercise: str, frames: list[list[list[float]]]) -> pd.DataFrame:
-    rows = []
-    for i, frame in enumerate(frames):
-        row = {"participant_id": "live", "recording_id": "live",
-               "repetition_id": "live_0", "view": "live", "frame_in_sequence": i}
-        for j, landmark in enumerate(frame):
-            if exercise == "squat":
-                row[f"lm{j:02d}_x"], row[f"lm{j:02d}_y"] = float(landmark[0]), float(landmark[1])
-            else:
-                row[f"rehab_lm{j:02d}_x"], row[f"rehab_lm{j:02d}_y"] = float(landmark[0]), float(landmark[1])
-        rows.append(row)
-    return pd.DataFrame(rows)
-
-
 def _mediapipe_frames_to_frame_table(frames: list[list[list[float]]]) -> pd.DataFrame:
     """MediaPipe-33 x/y table for the separate common-13 Push-up model."""
     rows = []
@@ -323,18 +307,16 @@ def _mediapipe_frames_to_frame_table(frames: list[list[list[float]]]) -> pd.Data
     return pd.DataFrame(rows)
 
 
-def _predict_sequence(app, exercise: str, frames: list[list[list[float]]]) -> dict:
-    pipeline = getattr(app.state, f"{exercise}_pipeline", None)
+def _predict_squat_sequence(app, frames: list[list[list[float]]]) -> dict:
+    pipeline = getattr(app.state, "squat_pipeline", None)
     if pipeline is None:
         raise HTTPException(status_code=503,
-                            detail=f"The {exercise} sequence model is unavailable. Check the API service logs.")
-    expected = SQUAT_LANDMARKS if exercise == "squat" else PUSHUP_LANDMARKS
-    if len(frames[0]) != expected:
+                            detail="The squat sequence model is unavailable. Check the API service logs.")
+    if len(frames[0]) != SQUAT_LANDMARKS:
         raise HTTPException(status_code=422,
-                            detail=f"{exercise} requires {expected} landmarks per frame, got {len(frames[0])}.")
-    table = _frames_to_frame_table(exercise, frames)
-    features = (compute_squat_sequence_features(table) if exercise == "squat"
-                else compute_pushup_sequence_features(table))
+                            detail=f"squat requires {SQUAT_LANDMARKS} landmarks per frame, got {len(frames[0])}.")
+    table = _mediapipe_frames_to_frame_table(frames)
+    features = compute_squat_sequence_features(table)
     features = features.reindex(columns=list(pipeline.feature_names_in_))
     if features.isna().any().any():
         raise HTTPException(status_code=422,
@@ -343,7 +325,7 @@ def _predict_sequence(app, exercise: str, frames: list[list[list[float]]]) -> di
     label = int(pipeline.predict(features)[0])
     classes = list(pipeline.classes_)
     return {
-        "exercise": exercise,
+        "exercise": "squat",
         "prediction": "correct" if label == 1 else "incorrect",
         "label": label,
         "label_mapping": {"0": "incorrect", "1": "correct"},
@@ -352,7 +334,7 @@ def _predict_sequence(app, exercise: str, frames: list[list[list[float]]]) -> di
         "calibrated": False,
         "n_features": int(len(pipeline.feature_names_in_)),
         "model": type(pipeline.named_steps["model"]).__name__,
-        "input_schema": "mediapipe33_xy_16frames" if exercise == "squat" else "rehab24_6_26joint_xy_16frames",
+        "input_schema": "mediapipe33_xy_16frames",
     }
 
 
@@ -360,7 +342,7 @@ def _predict_sequence(app, exercise: str, frames: list[list[list[float]]]) -> di
 def model_status():
     """Which sequence models are loaded (no secret data)."""
     out = {}
-    for name in ("squat", "pushup"):
+    for name in ("squat",):
         pipeline = getattr(app.state, f"{name}_pipeline", None)
         out[name] = {"loaded": pipeline is not None,
                      "n_features": int(len(pipeline.feature_names_in_)) if pipeline is not None else None,
@@ -379,17 +361,7 @@ def model_status():
 @app.post("/predict_squat_sequence")
 def predict_squat_sequence(payload: SequenceRequest):
     """Squat form from 16 frames of MediaPipe-33 (x, y[, z, visibility])."""
-    return _predict_sequence(app, "squat", payload.frames)
-
-
-@app.post("/predict_pushup_sequence")
-def predict_pushup_sequence(payload: SequenceRequest):
-    """Push-up form from 16 frames of the REHAB24-6 26-joint x,y schema.
-
-    Live MediaPipe-33 landmarks are NOT accepted: the model was trained on the
-    26-joint REHAB24-6 skeleton and no verified MP33 -> 26-joint mapping exists.
-    """
-    return _predict_sequence(app, "pushup", payload.frames)
+    return _predict_squat_sequence(app, payload.frames)
 
 
 @app.post("/predict_pushup_mp33_sequence")
