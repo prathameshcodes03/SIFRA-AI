@@ -15,12 +15,42 @@ const {
 // COOKIE CONFIGURATION
 // ==========================================
 
-const isProduction = process.env.NODE_ENV === "production";
+// Evaluated per request so cookie attributes always reflect the current
+// environment, regardless of when this module was required.
+const getCookieOptions = () => {
+  const isProduction = process.env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+  };
+};
 
-const cookieOptions = {
-  httpOnly: true,
-  secure: isProduction,
-  sameSite: isProduction ? "none" : "lax",
+const AUTH_TOKEN_TTL = "7d";
+const AUTH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Sign the application JWT for `user` and set it as the httpOnly cookie.
+ * Returns false (without setting any cookie) when JWT_SECRET is not
+ * configured, so callers can fail closed instead of issuing a session.
+ */
+const issueAuthCookie = (res, user) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) return false;
+  const token = jwt.sign(
+    {
+      id: user.id,
+      email: user.email,
+      tv: user.tokenVersion ?? 0,
+    },
+    secret,
+    { expiresIn: AUTH_TOKEN_TTL },
+  );
+  res.cookie("token", token, {
+    ...getCookieOptions(),
+    maxAge: AUTH_COOKIE_MAX_AGE_MS,
+  });
+  return true;
 };
 
 // ==========================================
@@ -270,6 +300,18 @@ const registerUser = async (req, res) => {
     });
 
     // ==========================================
+    // ISSUE SESSION (same JWT + cookie as login, so a newly registered
+    // user is authenticated immediately instead of being signed out)
+    // ==========================================
+
+    if (!issueAuthCookie(res, user)) {
+      return res.status(503).json({
+        success: false,
+        message: "Authentication is not configured.",
+      });
+    }
+
+    // ==========================================
     // RESPONSE
     // ==========================================
 
@@ -342,32 +384,18 @@ const loginUser = async (req, res) => {
     }
 
     // ==========================================
-    // JWT
+    // JWT + COOKIE
     // ==========================================
 
-    const token = jwt.sign(
-      {
-        id: user.id,
-        email: user.email,
-        tv: user.tokenVersion ?? 0,
-      },
-      process.env.JWT_SECRET,
-      {
-        expiresIn: "7d",
-      }
-    );
+    if (!issueAuthCookie(res, user)) {
+      return res.status(503).json({
+        success: false,
+        message: "Authentication is not configured.",
+      });
+    }
 
     // Remove password from response
     const { password: _, ...userData } = user;
-
-    // ==========================================
-    // COOKIE
-    // ==========================================
-
-    res.cookie("token", token, {
-      ...cookieOptions,
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
 
     return res.status(200).json({
       success: true,
@@ -394,7 +422,7 @@ const logoutUser = async (req, res) => {
   try {
     res.clearCookie(
       "token",
-      cookieOptions
+      getCookieOptions()
     );
 
     return res.status(200).json({

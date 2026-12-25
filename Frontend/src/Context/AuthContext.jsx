@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 
-import api from "../api/axios";
+import api, { isSessionProbeRequest } from "../api/axios";
 
 const AuthContext = createContext();
 
@@ -90,7 +90,14 @@ export const AuthProvider = ({ children }) => {
     const interceptor = api.interceptors.response.use(
       (response) => response,
       (error) => {
-        if (error.response?.status === 401 && !redirectingRef.current) {
+        // The session probe (/api/auth/me) and login attempt legitimately
+        // return 401 without a session expiry; never redirect for those.
+        // ProtectedRoute handles unauthenticated access to private pages.
+        if (
+          error.response?.status === 401 &&
+          !isSessionProbeRequest(error.config?.url) &&
+          !redirectingRef.current
+        ) {
           redirectingRef.current = true;
           setUser(null);
           navigate("/Login", { replace: true });

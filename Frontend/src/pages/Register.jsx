@@ -18,9 +18,11 @@ import {
   RefreshCw
 } from "lucide-react";
 import Logo from "../components/Logo";
+import { useAuth } from "../Context/AuthContext";
 
 const Register = () => {
   const navigate = useNavigate();
+  const { login } = useAuth();
   const [step, setStep] = useState(1);
 
   const [formData, setFormData] = useState({
@@ -237,15 +239,23 @@ const Register = () => {
         otp: formData.otp.trim(),
       };
 
-      await api.post("/api/auth/register", payload);
+      const response = await api.post("/api/auth/register", payload);
+
+      // The backend sets the httpOnly auth cookie on registration (same as
+      // login), so start the session immediately instead of forcing a
+      // second sign-in. Fall back to /Login if no user came back.
+      const registeredUser = response.data?.user;
+      if (registeredUser) {
+        login(registeredUser);
+      }
 
       setStatusMessage({
         type: "success",
-        text: "Account registered successfully! Redirecting to sign in...",
+        text: "Account registered successfully! Redirecting to your dashboard...",
       });
 
       setTimeout(() => {
-        navigate("/Login");
+        navigate(registeredUser ? "/Dashboard" : "/Login");
       }, 1200);
     } catch (error) {
       console.error("Registration error:", error);

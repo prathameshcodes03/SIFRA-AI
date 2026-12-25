@@ -96,4 +96,18 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * Requests that probe/create the session itself. A 401 from either is an
+ * expected state (logged out / wrong password), not a session expiry, so
+ * the global 401 interceptor in AuthContext must not treat them as expiry
+ * redirects — otherwise simply opening a public page while logged out
+ * would bounce the visitor to /Login.
+ */
+export const isSessionProbeRequest = (url) => {
+  const path = String(url || "")
+    .split("?")[0]
+    .replace(/\/+$/, "");
+  return path.endsWith("/api/auth/me") || path.endsWith("/api/auth/login");
+};
+
 export default api;

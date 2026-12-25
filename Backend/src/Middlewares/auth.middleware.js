@@ -169,7 +169,13 @@ const protectRoute = async (req, res, next) => {
       });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Only HS256 is ever minted by this backend (app + agent tokens); pin
+    // the algorithm so a token can never downgrade to `none` or an
+    // asymmetric algorithm. A missing secret throws here and is caught
+    // below as a 401 (fail closed).
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
